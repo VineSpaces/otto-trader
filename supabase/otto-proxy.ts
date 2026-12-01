@@ -1228,7 +1228,7 @@ const nextUtcMidnight = () => { const d = new Date(); d.setUTCHours(24, 0, 0, 0)
    (3) the alert log is read once per log_every_s and shared by the exit engine and the alert watcher; (4) the alert watcher does not
    read the log at all unless an Otto-made TradingView alert is live (idle_log turns the old behaviour back on).
    Settings: otto_settings "tv_budget" {soft, total, log_every_s, idle_log}. */
-export const TV_BUDGET_DEFAULT = { soft: 35, total: 50, log_every_s: 240, idle_log: false };
+export const TV_BUDGET_DEFAULT = { soft: 35, total: 50, log_every_s: 240, idle_log: false, econ_every_s: 5400 };   // v5.9.17: + econ_every_s (the shared calendar is re-read at most every 90 min)
 export const TV_ESSENTIAL = new Set(["mcp-tv-create-alert", "mcp-tv-update-alert", "mcp-tv-delete-alert", "mcp-tv-get-alerts-log",
   "mcp-tv-list-alerts", "mcp-tv-get-economic-calendar"]);
 export const tvQuotaDay = (d = new Date()) => d.toISOString().slice(0, 10);   // TradingView's day is the UTC day
@@ -1236,7 +1236,8 @@ export async function tvBudgetCfg() {
   const v: any = (await setting("tv_budget").catch(() => null)) || {};
   const n = (x: any, d: number, lo: number, hi: number) => { const k = Number(x); return Number.isFinite(k) && k >= lo && k <= hi ? Math.round(k) : d; };
   return { soft: n(v.soft, TV_BUDGET_DEFAULT.soft, 0, 1000), total: n(v.total, TV_BUDGET_DEFAULT.total, 1, 5000),
-    log_every_s: n(v.log_every_s, TV_BUDGET_DEFAULT.log_every_s, 60, 3600), idle_log: v.idle_log === true };
+    log_every_s: n(v.log_every_s, TV_BUDGET_DEFAULT.log_every_s, 60, 3600), idle_log: v.idle_log === true,
+    econ_every_s: n(v.econ_every_s, TV_BUDGET_DEFAULT.econ_every_s, 300, 86400) };
 }
 export async function tvUsed(): Promise<{ n: number; by: Record<string, number>; fn: Record<string, number> }> {
   const rows = await db("otto_tv_calls?select=tool,route,n&day=eq." + tvQuotaDay());
@@ -1269,8 +1270,44 @@ export async function hasLiveOttoAlert(): Promise<boolean> {
   return (rows || []).some((r: any) => r?.exit?.alerts && (r.exit.alerts.wrong != null || r.exit.alerts.tp1 != null));
 }
 const PAPER_ONLY = "Rooms are paper-only in this version";
+/* v5.9.17 (1 Dec 2026, Ifoma: "we need to cut down on those calls"): ONE shared economic calendar for all of Otto.
+   By 8:48 AM on 1 Dec, 9 of the day's 25 TradingView calls were the calendar, read separately by the morning read, sentiment, autopilot,
+   the signals feed, the watch, Winston and others (each copy lived only in one short-lived worker's memory). Now the house reads
+   yesterday..+45 days of US events (importance 0 and up) at most once per econ_every_s (90 min), keeps it in otto_settings
+   "econ_cal_cache", and answers every calendar request inside that window by filtering the saved copy — same {result:[...]} shape.
+   A request outside the window, for another country or below importance 0, or from a room, goes to TradingView as before.
+   If a refresh fails (budget, quota, timeout), today's older copy is served; with no copy from today the error stands. */
+export const ECON_TOOL = "mcp-tv-get-economic-calendar";
+export async function econShared(args: any): Promise<any | null> {
+  if (owner() !== HOUSE) return null;
+  const from = String(args?.date_from || "").slice(0, 10), to = String(args?.date_to || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return null;
+  if (String(args?.countries ?? "US").toUpperCase() !== "US") return null;
+  const minImp = Number(args?.min_importance ?? 0);
+  if (!Number.isFinite(minImp) || minImp < 0) return null;
+  const today = etParts().date, lo = addDays(today, -1), hi = addDays(today, 45);
+  if (from < lo || to > hi || from > to) return null;
+  const cfg = await tvBudgetCfg();
+  let c: any = await setting("econ_cal_cache").catch(() => null);
+  const fresh = c && c.day === today && c.lo === lo && Array.isArray(c.rows) && c.at && Date.now() - Date.parse(c.at) < cfg.econ_every_s * 1000 && Date.now() >= Date.parse(c.at);
+  if (!fresh) {
+    try {
+      const j = mcpJson(await call0("tv", ECON_TOOL, { date_from: lo, date_to: hi + "T23:59:59Z", min_importance: 0, countries: "US" }));
+      if (!j || !Array.isArray(j.result)) throw new Error("TradingView calendar: unexpected answer");
+      c = { day: today, lo, hi, at: new Date().toISOString(), rows: j.result };
+      await putSetting("econ_cal_cache", c, "otto (calendar)").catch(() => {});
+    } catch (e) {
+      if (!(c && c.day === today && Array.isArray(c.rows))) throw e;   // nothing from today to fall back on
+    }
+  }
+  const rows = c.rows.filter((e: any) => { const d = String(e?.date || "").slice(0, 10); return d >= from && d <= to && Number(e?.importance ?? 0) >= minImp; });
+  return { structuredContent: { result: rows } };
+}
 async function call(service: string, tool: string, args: any) {
-  try { return await call0(service, tool, args); }
+  try {
+    if (service === "tv" && tool === ECON_TOOL) { const hit = await econShared(args); if (hit) return hit; }
+    return await call0(service, tool, args);
+  }
   catch (e) { if (service === "tv") tvNoteQuota(e, tool); throw e; }   // v5.3.1: the first quota error of a day is recorded with who had spent what
 }
 async function call0(service: string, tool: string, args: any) {
