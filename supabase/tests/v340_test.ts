@@ -105,3 +105,18 @@ Deno.test("N6: every line stays inside its length cap (nothing is cut mid-senten
   for (const r of wk.rules) assert(`${r.rule} — ${r.why} — ${r.said}`.length <= 420, "a rule would be truncated: " + r.id);
   for (const r of wk.insights) assert(`${r.title} — ${r.body}${r.said ? " — " + r.said : ""}`.length <= 260, "an insight would be truncated: " + r.title);
 });
+
+/* ---------- part 4 (v5.9.15): a long newest call must not hide the older calls' rules ---------- */
+Deno.test("N7: every rule of the four newest calls reaches Winston even when the newest call is long; rules come before setups and insights; the block stays inside BRAIN_LINES_MAX", () => {
+  const long = (p: string, n: number, len: number) => Array.from({ length: n }, (_, i) => ({ id: `${p}-${String(i + 1).padStart(2, "0")}`, rule: (p + " rule " + i + " ").padEnd(len, "x") }));
+  const big = call("2026-10-19", { rules: long("PB-A", 20, 400), setups: Array.from({ length: 14 }, (_, i) => ({ name: "setupA" + i, trigger: "t".repeat(240) })), insights: Array.from({ length: 14 }, (_, i) => ({ title: "insightA" + i, body: "b".repeat(240) })) });
+  const arr = [big, call("2026-10-15", { rules: long("PB-B", 20, 200), setups: [{ name: "setupB", trigger: "t" }] }), call("2026-10-08", { rules: long("PB-C", 13, 250) }), call("2026-10-01", { rules: long("PB-D", 19, 280) }), call("2026-09-24", { rules: long("PB-E", 5, 100) })];
+  const t = X.buildBrainText(arr, NOW);
+  for (const id of ["PB-A-01", "PB-A-20", "PB-B-01", "PB-B-20", "PB-C-01", "PB-C-13", "PB-D-01", "PB-D-19"]) assert(t.includes(id + "]"), "rule missing from Winston's read: " + id);
+  assert(!t.includes("PB-E-"), "a fifth call leaked in");
+  assert(t.indexOf("PB-D-19]") < t.indexOf("setupA0"), "all rules must come before the first setup");
+  assert(t.indexOf("PB-A-20]") < t.indexOf("PB-B-01]") && t.indexOf("PB-B-20]") < t.indexOf("PB-C-01]"), "rules stay newest call first");
+  const body = t.slice(t.indexOf("[call 2026-10-19, rules"));
+  assert(body.length <= X.BRAIN_LINES_MAX, "the block is over BRAIN_LINES_MAX: " + body.length);
+  assert(X.BRAIN_LINES_MAX >= 20000 && X.BRAIN_LINES_MAX <= 30000, "BRAIN_LINES_MAX moved out of the agreed range");
+});

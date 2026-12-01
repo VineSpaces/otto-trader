@@ -833,6 +833,7 @@ async function addAiCost(day: string, usage: AiUsage) {
 //     and 20 per call get through at up to 420 characters each (it was 14 at 260).
 const BRAIN_SKIP = /^(at|scope|source|file|id|for|status|channel|repeat|tag|on)$/;
 const brainLine = (o: any) => Object.entries(o || {}).filter(([k, v]) => typeof v === "string" && !BRAIN_SKIP.test(k)).map(([, v]) => v as string).join(" \u2014 ").replace(/\s+/g, " ").trim();
+export const BRAIN_LINES_MAX = 24000;   // v5.9.15: characters of rules + setups + insights Winston reads (was 10,000); about 6,000 tokens at most
 export function buildBrainText(calls: any[], now: number): string {
   const sorted = (Array.isArray(calls) ? calls : []).filter((c) => c && typeof c === "object")
     .sort((a, b) => String(b?.call?.date || "").localeCompare(String(a?.call?.date || "")));
@@ -842,17 +843,20 @@ export function buildBrainText(calls: any[], now: number): string {
     if (!isFinite(t) || now - t > 7 * 86400000 || t - now > 86400000) continue;
     for (const o of (c.levels || []).slice(0, 60)) { const s = brainLine(o); if (s) week.push(`[callout ${d}${o?.at ? " " + o.at : ""}] ${s.slice(0, 260)}`); }
   }
+  // v5.9.15 (30 Nov): the RULES of all four newest calls go first, then their setups and insights, and the cut is BRAIN_LINES_MAX.
+  // Before, the lines ran call by call and were cut at 10,000 characters, so one long call (25 Nov: 20 rules) hid every rule of the three calls behind it.
   const lines: string[] = [];
-  for (const c of sorted.slice(0, 4)) {
+  const top = sorted.slice(0, 4);
+  for (const ks of [["rules"], ["setups", "insights"]]) for (const c of top) {
     const d = c?.call?.date || "undated";
-    for (const k of ["rules", "setups", "insights"]) for (const o of (c[k] || []).slice(0, k === "rules" ? 20 : 14)) {
+    for (const k of ks) for (const o of (c[k] || []).slice(0, k === "rules" ? 20 : 14)) {
       const t = brainLine(o);
       if (t) lines.push(`[call ${d}, ${k}${o?.id ? " " + o.id : ""}] ${t.slice(0, k === "rules" ? 420 : 260)}`);
     }
   }
   const parts: string[] = [];
   if (week.length) parts.push("THIS WEEK'S COACH CALLOUTS (dated marks and views from his newest sessions; they go stale when the week ends; never treat one as a live price):\n" + week.join("\n").slice(0, 7500));
-  if (lines.length) parts.push("RULES, SETUPS AND INSIGHTS FROM HIS LATEST CALLS (the 'rules' lines are his standing best practices: ADVISORY, they inform your judgment and never override the HARD RULES or your rule list; when you lean on one, cite it as a brain line with its id if it has one):\n" + lines.join("\n").slice(0, 10000));
+  if (lines.length) parts.push("RULES, SETUPS AND INSIGHTS FROM HIS LATEST CALLS (the 'rules' lines are his standing best practices: ADVISORY, they inform your judgment and never override the HARD RULES or your rule list; when you lean on one, cite it as a brain line with its id if it has one):\n" + lines.join("\n").slice(0, BRAIN_LINES_MAX));
   return parts.join("\n\n");
 }
 /* v4.7 (26 Oct 2026): EARS — levels the coach SAID on today's live call, transcribed by the Ears listener and armed by Ifoma (or auto-armed).
@@ -1266,10 +1270,21 @@ export async function manageOpen(cfg: any, day: string, min: number, closeMin: n
 async function coachPostsToday(day: string): Promise<any[]> {
   return (await db(`otto_jason?day=eq.${day}&select=id,posted_label,kind,ticker,direction,entry,level,option,words,late&order=id.asc&limit=60`)) || [];
 }
-async function econBlackout(day: string, min: number, windowMin: number): Promise<string | null> {
+/* v5.9.16 (1 Dec 2026): the day's economic calendar is read ONCE from TradingView and kept in winston_settings "econ_cal"; the blackout
+   check and the 8:45 routine read the saved copy. Before, every fire cost a TradingView call, and once the 50-a-day allowance was used
+   up (most mornings) the blackout check quietly saw no calendar at all: CPI / FOMC / payrolls could not block an entry. */
+export async function econCalendar(day: string): Promise<any[] | null> {
+  try { const have = await getSetting("econ_cal"); if (have?.day === day && Array.isArray(have.rows)) return have.rows; } catch { /* read below */ }
   try {
     const j = await md("tv", "mcp-tv-get-economic-calendar", { date_from: day, date_to: day + "T23:59:59Z", min_importance: 1, countries: "US" });
-    for (const e of j?.result || []) {
+    const rows = Array.isArray(j?.result) ? j.result.slice(0, 80) : null;
+    if (rows) await putSetting("econ_cal", { day, rows, at: new Date(nowMs()).toISOString() }).catch(() => {});
+    return rows;
+  } catch { return null; }
+}
+async function econBlackout(day: string, min: number, windowMin: number): Promise<string | null> {
+  try {
+    for (const e of (await econCalendar(day)) || []) {
       if (!/CPI|consumer price|nonfarm|payroll|FOMC|fed (interest|rate)|interest rate decision|employment (change|report)/i.test(String(e.title || ""))) continue;
       const at = Date.parse(e.date); if (!isFinite(at)) continue;
       const em = etParts(new Date(at)).min;
@@ -2225,7 +2240,7 @@ export async function routine(opts: { force?: boolean } = {}) {
   const have = ((await db(`winston_days?day=eq.${c.date}&select=routine`)) || [])[0]?.routine;
   if (have && !opts.force) return { ok: true, skipped: "already done today" };
   const data: any = { calendar: null, earnings: null, news: {}, quotes: null };
-  try { data.calendar = ((await md("tv", "mcp-tv-get-economic-calendar", { date_from: c.date, date_to: c.date + "T23:59:59Z", min_importance: 1, countries: "US" }))?.result || []).slice(0, 25).map((e: any) => ({ at: fmtMin(etParts(new Date(e.date)).min), title: e.title, importance: e.importance })); } catch { /* unavailable */ }
+  try { const cal = await econCalendar(c.date); if (cal) data.calendar = cal.slice(0, 25).map((e: any) => ({ at: fmtMin(etParts(new Date(e.date)).min), title: e.title, importance: e.importance })); } catch { /* unavailable */ }
   try { const q = await equityQuotes(cfg.universe); data.quotes = Object.fromEntries(Object.entries(q).map(([s, v]) => [s, { price: v.spot, prev_close: v.prev }])); } catch { /* unavailable */ }
   try { data.earnings = ((await md("rh", "get_earnings_calendar", { start_date: c.date, days: 2, filter: "high_market_cap" }))?.data?.results || []).slice(0, 25).map((r: any) => ({ symbol: r.symbol, date: r.report?.date, timing: r.report?.timing })); } catch { /* unavailable */ }
   const TVSYM: Record<string, string> = { SPY: "AMEX:SPY", QQQ: "NASDAQ:QQQ", NVDA: "NASDAQ:NVDA", TSLA: "NASDAQ:TSLA", AAPL: "NASDAQ:AAPL", MSFT: "NASDAQ:MSFT",

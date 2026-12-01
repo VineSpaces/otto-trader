@@ -1220,6 +1220,54 @@ async function tvCallsLoad() {
   } catch { /* */ }
 }
 const nextUtcMidnight = () => { const d = new Date(); d.setUTCHours(24, 0, 0, 0); return d.getTime(); };
+/* v5.9.16 (1 Dec 2026): TradingView's connector allows 50 calls a day on Premium (Essential 10, Plus 20, Ultimate 500; it resets at
+   00:00 UTC = 7 PM ET) and that allowance is shared with every Claude chat on the same login. The old count (tvCount) saved every
+   5th call per server instance and undercounted badly, so Otto looked innocent while its 2-minute alert-log read spent most of the 50
+   by mid-morning. Now: (1) every call is counted in Postgres (otto_tv_calls, 036 SQL); (2) once the day's total reaches the soft
+   budget, only the calls that guard trades still go out (alerts, the alert log, the economic calendar Winston's blackout check reads);
+   (3) the alert log is read once per log_every_s and shared by the exit engine and the alert watcher; (4) the alert watcher does not
+   read the log at all unless an Otto-made TradingView alert is live (idle_log turns the old behaviour back on).
+   Settings: otto_settings "tv_budget" {soft, total, log_every_s, idle_log}. */
+export const TV_BUDGET_DEFAULT = { soft: 35, total: 50, log_every_s: 240, idle_log: false };
+export const TV_ESSENTIAL = new Set(["mcp-tv-create-alert", "mcp-tv-update-alert", "mcp-tv-delete-alert", "mcp-tv-get-alerts-log",
+  "mcp-tv-list-alerts", "mcp-tv-get-economic-calendar"]);
+export const tvQuotaDay = (d = new Date()) => d.toISOString().slice(0, 10);   // TradingView's day is the UTC day
+export async function tvBudgetCfg() {
+  const v: any = (await setting("tv_budget").catch(() => null)) || {};
+  const n = (x: any, d: number, lo: number, hi: number) => { const k = Number(x); return Number.isFinite(k) && k >= lo && k <= hi ? Math.round(k) : d; };
+  return { soft: n(v.soft, TV_BUDGET_DEFAULT.soft, 0, 1000), total: n(v.total, TV_BUDGET_DEFAULT.total, 1, 5000),
+    log_every_s: n(v.log_every_s, TV_BUDGET_DEFAULT.log_every_s, 60, 3600), idle_log: v.idle_log === true };
+}
+export async function tvUsed(): Promise<{ n: number; by: Record<string, number>; fn: Record<string, number> }> {
+  const rows = await db("otto_tv_calls?select=tool,route,n&day=eq." + tvQuotaDay());
+  const out = { n: 0, by: {} as Record<string, number>, fn: {} as Record<string, number> };
+  for (const r of rows || []) { const k = Number(r.n) || 0; out.n += k; out.by[r.tool] = (out.by[r.tool] || 0) + k; out.fn[r.route] = (out.fn[r.route] || 0) + k; }
+  return out;
+}
+async function tvTick(tool: string) {
+  const route = (owner() !== HOUSE ? owner() + ":" : "") + (CUR_FN || "?");
+  await db("rpc/otto_tv_tick", { method: "POST", body: JSON.stringify({ p_day: tvQuotaDay(), p_tool: tool, p_route: route.slice(0, 80) }) }).catch(() => {});
+}
+export async function tvBudgetGate(tool: string) {
+  if (TV_ESSENTIAL.has(tool)) return;
+  const cfg = await tvBudgetCfg();
+  if (!(cfg.soft > 0)) return;
+  const u = await tvUsed().catch(() => null);
+  if (u && u.n >= cfg.soft) throw new Error(`TradingView budget: ${u.n} of today's ${cfg.total} calls are used; the rest are kept for trade alerts`);
+}
+export async function tvAlertLog(): Promise<any> {
+  const cfg = await tvBudgetCfg();
+  const key = "alert_log_cache" + (owner() !== HOUSE ? "_" + owner().replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 60) : "");   // one copy per room (each room has its own TradingView)
+  const c = await setting(key).catch(() => null);
+  if (c?.at && Date.now() - Date.parse(c.at) < cfg.log_every_s * 1000) return c.j;
+  const j = mcpJson(await withTimeout(call("tv", "mcp-tv-get-alerts-log", { days: 1, limit: 100 }), 15000, "TradingView alert log"));
+  await putSetting(key, { at: new Date().toISOString(), j }).catch(() => {});
+  return j;
+}
+export async function hasLiveOttoAlert(): Promise<boolean> {
+  const rows = await db("otto_actions?" + OQ() + "select=id,exit&exit->>state=in.(waiting_fill,armed)&limit=20").catch(() => []);
+  return (rows || []).some((r: any) => r?.exit?.alerts && (r.exit.alerts.wrong != null || r.exit.alerts.tp1 != null));
+}
 const PAPER_ONLY = "Rooms are paper-only in this version";
 async function call(service: string, tool: string, args: any) {
   try { return await call0(service, tool, args); }
@@ -1229,7 +1277,7 @@ async function call0(service: string, tool: string, args: any) {
   let res: any;
   // v5.0 ROOMS: a member's room never places, cancels or changes anything on Robinhood — whatever card, tool or sweep asked.
   if (owner() !== HOUSE && service === "rh" && WRITE.rh.has(tool)) throw new Error(PAPER_ONLY + " — nothing is sent to Robinhood (" + tool + ")");
-  if (service === "tv") tvCount(tool);
+  if (service === "tv") { await tvBudgetGate(tool); tvCount(tool); await tvTick(tool); }   // v5.9.16
   if (TEST?.call) res = await TEST.call(service, tool, args);
   else {
     try { res = await mcp(service, "tools/call", { name: tool, arguments: args || {} }); }
@@ -2230,7 +2278,9 @@ async function panel() {
     }
     if (Object.keys(qv).length) out.quotes = { data: Object.entries(qv).map(([symbol, v]: any) => ({ symbol, close: v.close, change: v.change })) };
     if (al.ok) { out.alerts = al.v; if ((al as any).note) out.alerts_note = (al as any).note; } else out.alerts_error = al.error;
-    await tvCallsLoad(); out.tv_calls = TV_CALLS.n; out.tv_by = TV_CALLS.by || {}; out.tv_fn = TV_CALLS.fn || {}; out.tv_quota_until = tvSlow() && TV_SLOW_UNTIL > Date.now() + 10 * 60_000 ? TV_SLOW_UNTIL : null;   // v4.2
+    const tu = await tvUsed().catch(() => null);   // v5.9.16: the true count (Postgres), the old per-instance count only as a fallback
+    if (tu) { out.tv_calls = tu.n; out.tv_by = tu.by; out.tv_fn = tu.fn; } else { await tvCallsLoad(); out.tv_calls = TV_CALLS.n; out.tv_by = TV_CALLS.by || {}; out.tv_fn = TV_CALLS.fn || {}; }
+    out.tv_cap = (await tvBudgetCfg()).total; out.tv_quota_until = tvSlow() && TV_SLOW_UNTIL > Date.now() + 10 * 60_000 ? TV_SLOW_UNTIL : null;   // v4.2
   };
 
   const rhPart = async () => {
@@ -4213,7 +4263,9 @@ async function orderTicket(b: any, who: string, author: string) {
 const ALERT_FRESH_MS = 20 * 60e3;
 async function alertWatch(apiKey: string) {
   await tvSlowLoad();
-  const j = mcpJson(await tvBudget(call("tv", "mcp-tv-get-alerts-log", { days: 1, limit: 50 }), 15000, "TradingView alert log"));   // v3.16: breaker
+  if (tvSlow()) return { ok: true, fired: 0, skipped: "TradingView is paused" };
+  if (!(await tvBudgetCfg()).idle_log && !(await hasLiveOttoAlert())) return { ok: true, fired: 0, skipped: "no live Otto alert — TradingView not read" };   // v5.9.16
+  const j = await tvBudget(tvAlertLog(), 16000, "TradingView alert log");   // v3.16: breaker; v5.9.16: one shared read
   const events: any[] = j?.events || j?.data?.events || [];
   if (!events.length) return { ok: true, fired: 0 };
   // TradingView's log has a fire_id per fire; fall back to the old name|time key so nothing already seen repeats.
@@ -4450,7 +4502,7 @@ async function armAlerts(a: any, ex: any, only?: ("wrong" | "tp1")[]) {
     } catch (e) {
       const m = (e as Error).message;
       exitLog(ex, `Alert FAILED (${kind}): ${m.slice(0, 200)}`);
-      ex.alert_error = /max_primitive_alerts_count_exceeded/.test(m) ? "TradingView alert limit reached (20) — delete an old alert" : m.slice(0, 200);
+      ex.alert_error = /max_primitive_alerts_count_exceeded/.test(m) ? "TradingView alert limit reached on this plan — delete an old alert" : m.slice(0, 200);
       return null;
     }
   };
@@ -4606,7 +4658,7 @@ async function exitTickLocked(a: any) {
   if (ids.length) {
     // v3.9.2: a TradingView outage here must not skip the save at the end of this tick.
     let j: any = null;
-    try { j = mcpJson(await withTimeout(call("tv", "mcp-tv-get-alerts-log", { days: 1, limit: 100 }), 15000, "TradingView alert log")); ex.tv_check_error = null; }   // v3.16: own timeout, never skipped by the breaker (open trades)
+    try { j = await tvAlertLog(); ex.tv_check_error = null; }   // v5.9.16: shared read, at most once per tv_budget.log_every_s   // v3.16: own timeout, never skipped by the breaker (open trades)
     catch (e) {
       const m = String((e as Error).message || e).slice(0, 160);
       if (!ex.tv_check_error) exitLog(ex, "TradingView alert check failed (will keep retrying; the stop is unaffected): " + m);
@@ -10364,6 +10416,8 @@ export async function chartNow(b: any, who: string) {
   return chartMany([tk], day, by, "manual");
 }
 export const __test_actOn = actOn;   // v3.39 tests
+export const __test_tvCall = call;   // v5.9.16 tests
+export const __test_alertWatch = alertWatch;   // v5.9.16 tests
 
 /* ============================================================ v3.45 (22 Oct 2026) — HOMEWORK (approved mockup v345-homework-mockup.html)
    The coach's after-close read (22 Oct 1:1, `claude/coach-call-2026-10-22.md`) as a screen. Otto fills the NUMBERS; Josh writes every line.
