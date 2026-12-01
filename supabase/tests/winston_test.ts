@@ -121,7 +121,7 @@ const X = await import("../winston.ts");
 
 function assert(c: unknown, msg: string) { if (!c) throw new Error("ASSERT: " + msg); }
 function eq(a: any, b: any, msg: string) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`ASSERT ${msg}: got ${JSON.stringify(a)} want ${JSON.stringify(b)}`); }
-const ALLOWED_TABLES = /^(winston_(settings|rules|days|ideas|trades|log|shadows)|otto_jason|brain_versions|otto_settings|otto_news)$/;   // v5.9.5: + the news (read only)
+const ALLOWED_TABLES = /^(winston_(settings|rules|days|ideas|trades|log|shadows|coach_cards|coach_notes)|otto_jason|brain_versions|otto_settings|otto_news)$/;   // v5.9.5: + the news (read only); v5.9.17: + the coach scorecard (Winston's own tables)
 
 /* =========================== G1. static scan: no order code, no sign-in code =========================== */
 Deno.test("G1: winston.ts has no order-writing tool names, no token or sign-in code, no live-account tables", async () => {

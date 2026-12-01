@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Winston — Coach Scorecard</title>
+<style>
+  :root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--txt:#e9ecf2;--mute:#9aa3b2;--g:#2fbf71;--r:#e5484d;--y:#f5a524;--b:#4c8dff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:480px;margin:0 auto;padding:16px 14px 60px}
+  h1{font-size:22px;margin:4px 0 2px}
+  .sub{color:var(--mute);font-size:14px;margin-bottom:14px}
+  .tot{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+  .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .box .k{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+  .box .v{font-size:24px;font-weight:700;margin-top:2px}
+  .box .n{color:var(--mute);font-size:13px}
+  .pos{color:var(--g)} .neg{color:var(--r)} .flat{color:var(--mute)}
+  h2{font-size:17px;margin:22px 0 8px}
+  ul.pat{margin:0;padding-left:18px} ul.pat li{margin:4px 0}
+  .trade,.q{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
+  .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .name{font-weight:700;font-size:17px}
+  .when{color:var(--mute);font-size:13px;white-space:nowrap}
+  .tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--mute);color:var(--mute);margin:6px 6px 0 0}
+  .tag.real{border-color:var(--b);color:var(--b)}
+  .row{display:flex;justify-content:space-between;font-size:14px;margin-top:6px;gap:12px}
+  .row span:first-child{color:var(--mute);white-space:nowrap}
+  .row span:last-child{text-align:right}
+  .money{display:flex;gap:16px;margin-top:8px;font-size:15px}
+  .money b{font-size:17px}
+  .fb{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+  .btns{display:flex;gap:8px}
+  .btns button{flex:1;padding:10px 6px;border-radius:10px;border:1px solid var(--line);background:#11141a;color:var(--txt);font-size:15px}
+  .btns button.on.ok{background:var(--g);border-color:var(--g);color:#04210f}
+  .btns button.on.no{background:var(--r);border-color:var(--r);color:#2a0507}
+  textarea{width:100%;margin-top:8px;min-height:44px;background:#11141a;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit;font-size:16px}
+  .who{display:flex;gap:12px;margin-top:14px;font-size:14px;color:var(--mute);align-items:center;justify-content:center}
+  .who label{display:flex;gap:4px;align-items:center}
+  .was{font-size:13px;color:var(--mute);margin-top:6px}
+  .foot{color:var(--mute);font-size:13px;margin-top:18px;text-align:center}
+  .save{width:100%;padding:14px;border-radius:12px;border:0;background:var(--b);color:#fff;font-size:17px;font-weight:700;margin-top:16px}
+  .save:disabled{opacity:.6}
+  .msg{text-align:center;margin-top:10px;font-size:15px}
+  .err{background:var(--card);border:1px solid var(--r);border-radius:12px;padding:16px;margin-top:30px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="sub" style="margin-top:40px;text-align:center">Loading…</div></div>
+<script src="config.js"></script>
+<script>
+(function(){
+const O=window.OTTO||{}, K=new URLSearchParams(location.hash.slice(1)).get("k")||"";
+const API=O.url+"/functions/v1/winston?fn=coach";
+const H={apikey:O.anon,authorization:"Bearer "+O.anon,"content-type":"application/json"};
+const app=document.getElementById("app");
+const esc=(s)=>String(s==null?"":s).replace(/[&<>"']/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=(v)=>(v=Math.round(Number(v)||0))>0?`<span class="pos">+$${v.toLocaleString()}</span>`:v<0?`<span class="neg">−$${(-v).toLocaleString()}</span>`:`<span class="flat">$0</span>`;
+const f2=(n)=>n==null?"—":Number(n).toFixed(2);
+const fail=(m)=>{app.innerHTML=`<div class="err">${esc(m)}</div>`;};
+const G={good:"👍 Good trade",wrong:"👎 Wrong",right_skip:"👍 Right to skip",should_take:"👎 Should've taken"};
+const EX={target:"hit target",rebalance:"closed early by the rebalance rule",coach_exit:"closed by your indecision-candle exit",breakeven:"stopped at breakeven",wrong_if:"stopped out",time:"time exit",trail:"trailing stop",flat_close:"closed at end of day"};
+let state={};   // item -> {grade, note}
+
+async function load(){
+  if(!K){fail("This link is missing its key. Ask Ifoma for this week's link.");return;}
+  try{
+    const r=await fetch(API+"&k="+encodeURIComponent(K),{headers:H}); const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.ok){fail(j.error||"Could not open the scorecard.");return;}
+    render(j.card,j.notes||[]);
+  }catch(e){fail("Could not reach Otto. Check your connection and refresh.");}
+}
+function latest(notes){const m={};for(const n of notes)m[n.item]=n;return m;}
+function fbBlock(key,kind,prev){
+  const a=kind==="t"?["good","wrong"]:["right_skip","should_take"];
+  return `<div class="fb" data-k="${esc(key)}">
+   <div class="btns">${a.map((g,i)=>`<button type="button" class="${i?"no":"ok"}${prev&&prev.grade===g?" on":""}" data-g="${g}">${G[g]}</button>`).join("")}</div>
+   <textarea placeholder="${kind==="t"?"What would you have done? (optional)":"What should the rule be? (optional)"}"></textarea>
+   ${prev?`<div class="was">Saved: ${prev.grade?esc(G[prev.grade]):""}${prev.note?" — "+esc(prev.note):""} (${prev.author==="ifoma"?"typed by Ifoma":"Coach"})</div>`:""}
+  </div>`;
+}
+function render(c,notes){
+  const s=c.summary||{}, L=latest(notes);
+  const exits=Object.entries(s.exits||{}).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${n} ${EX[k]||k}`).join(", ");
+  const pat=[
+    `${s.wins} winners, ${s.losses} losers, ${s.flat} flat (paper).${s.best?` Biggest winner: ${esc(s.best.name)} on ${esc(s.best.when)} (${$(s.best.paper)}).`:""}`,
+    `${s.puts} of ${s.n} were puts. Entries between ${esc(s.first_entry)} and ${esc(s.last_entry)}.`,
+    `Exits: ${esc(exits)}.`,
+  ];
+  if((s.paper_only_cap||[]).length)pat.push(`${s.paper_only_cap.length} stayed paper only because the real account allows 1 open trade at a time.`);
+  const exp=new Date(c.expires_at).toLocaleDateString("en-US",{month:"short",day:"numeric"});
+  app.innerHTML=`
+  <h1>Winston's last ${s.n} trades</h1>
+  <div class="sub">${esc(c.span)} · for Thursday's call · about 5–7 minutes</div>
+  <div class="tot">
+    <div class="box"><div class="k">Real account</div><div class="v">${$(s.real_total)}</div><div class="n">${s.real_n} trades · 1 contract each</div></div>
+    <div class="box"><div class="k">Winston's paper count</div><div class="v">${$(s.paper_total)}</div><div class="n">all ${s.n}</div></div>
+  </div>
+  <h2>What we're seeing</h2><ul class="pat">${pat.map((p)=>`<li>${p}</li>`).join("")}</ul>
+  <h2>Grade each trade</h2>
+  ${(c.trades||[]).map((x)=>`<div class="trade">
+    <div class="top"><span class="name">${esc(x.name)}</span><span class="when">${esc(x.when)}</span></div>
+    <span class="tag ${x.real===null?"":"real"}">${x.real===null?esc(x.paper_why):"Real money · 1 contract"}</span>
+    <div class="row"><span>Why</span><span>${esc(x.why)}</span></div>
+    <div class="row"><span>Time</span><span>${esc(x.times)}</span></div>
+    <div class="row"><span>Option price</span><span>${f2(x.opt[0])} → ${f2(x.opt[1])}</span></div>
+    <div class="row"><span>Stock price</span><span>${f2(x.under[0])} → ${f2(x.under[1])}</span></div>
+    <div class="row"><span>Exit</span><span>${esc(x.exit)}</span></div>
+    <div class="money">${x.real!==null?`<div>Real: <b>${$(x.real)}</b></div>`:""}<div>Paper (${x.qty}): <b>${$(x.paper)}</b></div></div>
+    ${fbBlock(x.key,"t",L[x.key])}</div>`).join("")}
+  ${(c.skips||[]).length?`<h2>${c.skips.length} trades Winston skipped</h2>
+  <div class="sub" style="margin-bottom:6px">He tracked these but didn't take them. Was skipping right? Dollars are his estimates.</div>
+  ${c.skips.map((x)=>`<div class="trade">
+    <div class="top"><span class="name">${esc(x.name)}</span><span class="when">${esc(x.when)}</span></div>
+    <span class="tag">Skipped · ${x.est>0?"would have won":"would have lost"}</span>
+    <div class="row"><span>Why skipped</span><span>${esc(x.why)}</span></div>
+    <div class="row"><span>What happened</span><span>${esc(x.what)}</span></div>
+    <div class="money"><div>Estimate: <b>${$(x.est)}</b></div></div>
+    ${fbBlock(x.key,"s",L[x.key])}</div>`).join("")}`:""}
+  <h2>Questions for you</h2>
+  ${(c.questions||[]).map((q)=>`<div class="q" data-k="${esc(q.key)}">${esc(q.text)}<textarea placeholder="Answer…"></textarea>${L[q.key]?`<div class="was">Saved: ${esc(L[q.key].note)}</div>`:""}</div>`).join("")}
+  <div class="q" data-k="x"><b>Anything else</b> Winston should start or stop doing?<textarea placeholder="Your note…"></textarea>${L.x?`<div class="was">Saved: ${esc(L.x.note)}</div>`:""}</div>
+  <div class="who">Typed by: <label><input type="radio" name="who" value="coach" checked> Coach</label><label><input type="radio" name="who" value="ifoma"> Ifoma</label></div>
+  <button class="save" id="save">Save feedback</button><div class="msg" id="msg"></div>
+  <div class="foot">Whatever the coach writes here goes into Winston's rules.<br>Private link · open until ${esc(exp)}</div>`;
+  app.querySelectorAll(".btns button").forEach((b)=>b.addEventListener("click",()=>{
+    const on=b.classList.contains("on"); b.parentNode.querySelectorAll("button").forEach((x)=>x.classList.remove("on")); if(!on)b.classList.add("on");
+  }));
+  document.getElementById("save").addEventListener("click",save);
+}
+async function save(){
+  const btn=document.getElementById("save"), msg=document.getElementById("msg");
+  const author=(document.querySelector('input[name="who"]:checked')||{}).value||"coach";
+  const items=[];
+  app.querySelectorAll("[data-k]").forEach((el)=>{
+    const on=el.querySelector(".btns button.on"), ta=el.querySelector("textarea");
+    const grade=on?on.dataset.g:null, note=ta?ta.value.trim():"";
+    if(grade||note)items.push({item:el.dataset.k,grade,note,author});
+  });
+  if(!items.length){msg.textContent="Tap a button or write a note first.";return;}
+  btn.disabled=true; msg.textContent="Saving…";
+  try{
+    const r=await fetch(API,{method:"POST",headers:H,body:JSON.stringify({k:K,items})}); const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.ok){msg.innerHTML=`<span class="neg">${esc(j.error||"Not saved — try again.")}</span>`;btn.disabled=false;return;}
+    msg.innerHTML=`<span class="pos">Saved ✓ ${j.saved} item${j.saved===1?"":"s"}. Thank you!</span>`;
+    setTimeout(load,1200);
+  }catch(e){msg.innerHTML=`<span class="neg">Not saved — check your connection and try again.</span>`;btn.disabled=false;}
+}
+load();
+})();
+</script>
+</body>
+</html>

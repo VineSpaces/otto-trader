@@ -34,7 +34,7 @@ const num = (v: any) => { const n = Number(v); return Number.isFinite(n) ? n : 0
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 // ---- the wall: the only tables this function may touch ----
-const OWN_TABLE = /^winston_(settings|rules|days|ideas|trades|log|shadows)$/;   // v4.5: + shadows (the rule-cost ledger)
+const OWN_TABLE = /^winston_(settings|rules|days|ideas|trades|log|shadows|coach_cards|coach_notes)$/;   // v4.5: + shadows (the rule-cost ledger); v5.9.17: + the coach scorecard
 export function dbGuard(path: string, method = "GET") {
   const [table, qs = ""] = String(path).split("?");
   const m = method.toUpperCase();
@@ -889,6 +889,7 @@ export async function brainExcerpt(): Promise<string> {
     const r = await db("brain_versions?select=payload&order=version.desc&limit=1");
     BRAIN_TXT = buildBrainText(r?.[0]?.payload || [], nowMs());
   } catch { BRAIN_TXT = ""; }
+  try { const cb = await coachBrain(); if (cb) BRAIN_TXT = cb + (BRAIN_TXT ? "\n\n" + BRAIN_TXT : ""); } catch { /* v5.9.17: the coach's grades come first; a failed read never blanks the rest */ }
   BRAIN_AT = nowMs();
   return BRAIN_TXT;
 }
@@ -2967,6 +2968,169 @@ export async function killLinks() {
   return out;
 }
 
+/* ------------------------------------------------------------------ v5.9.17 the COACH SCORECARD (Ifoma, 1 Dec 2026)
+   A private, phone-sized page (coach.html#k=...) Ifoma forwards to the coach every Wednesday evening, before the Thursday 1:1.
+   It shows Winston's last 10 trades (real and paper dollars, nothing hidden), the 3 most telling trades he SKIPPED, and a few
+   questions. The coach (or Ifoma, typing what the coach said on the call) grades each one. Every grade goes into Winston's brain
+   (brainExcerpt below): "if the coach says it, we do that". Money at risk is the one exception — contracts, the open-trade limit,
+   the daily loss limit and account size stay Ifoma's call (Ifoma, 1 Dec: yes).
+   The card is a frozen snapshot made once (cron Wednesday 4:20 PM ET, or fn=coach_make). The link carries a random key that is
+   checked on every read and write; the card stops opening after 14 days. Notes are capped in count and length. */
+export const COACH_DAYS = 14, COACH_TRADES = 10, COACH_NOTE_MAX = 1000, COACH_ITEMS_MAX = 40, COACH_NOTES_PER_CARD = 400;
+export const COACH_SITE = "https://vinespaces.github.io/otto-trader/coach.html";
+const COACH_SKIP_RULES = new Set(["PICK", "LIVE_CAP", "max_open", "time"]);   // size, cash, spread, open-trade and clock limits: Ifoma's settings, not the coach's read
+const EXIT_PLAIN: Record<string, string> = {
+  target: "Target hit", wrong_if: "Stop hit (price reached the wrong-if level)", breakeven: "Breakeven stop hit",
+  rebalance: "Price turned back — closed early (rebalance rule)", coach_exit: "Your indecision candle, then no new high/low",
+  time: "Time exit", trail: "Trailing stop", flat_close: "Closed at the end-of-day flat time",
+};
+const etHM = (iso: any) => { const t = Date.parse(String(iso || "")); return isFinite(t) ? new Date(t).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false }) : ""; };
+const dayLabel = (d: string) => { const t = Date.parse(d + "T12:00:00Z"); return isFinite(t) ? new Date(t).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" }) : d; };
+const asNum = (v: any): number | null => (v === null || v === undefined || v === "" || !isFinite(Number(v))) ? null : Number(v);
+const fx = (v: any) => { const n = asNum(v); return n === null ? null : round2(n); };
+
+export function coachTradeRow(t: any): any {
+  const p = t?.plan || {}, v = p.v55 || {}, lv = p.live || {}, side = String(t?.side || "");
+  const realPnl = lv.filled ? asNum(lv.pnl ?? lv.pnl_live) : null;
+  let paperWhy = "";
+  if (realPnl === null) {
+    if (lv.refused && /cap of/i.test(String(lv.refused))) paperWhy = "Paper only — the real account allows " + (String(lv.refused).match(/cap of (\d+)/)?.[1] || "1") + " open trade at a time";
+    else if (lv.refused) paperWhy = "Paper only — the real order was refused: " + String(lv.refused).slice(0, 80);
+    else if (lv.mode === "on" && !lv.filled) paperWhy = "Paper only — the real order did not fill";
+    else paperWhy = "Paper only — real orders were switched off";
+  }
+  const b = v.day_bias, trend = String(v.trend || "");
+  let why = "";
+  if (b && b.level != null) {
+    const nm = String(b.name || "").replace(/^the coach's\b/i, "your"), lvl = String(b.level);
+    why = b.dir === "long" ? `Long at ${nm}${nm.includes(lvl) ? "" : " (" + lvl + ")"}` : `Short below ${nm}${nm.includes(lvl) ? "" : " " + lvl}`;
+    if ((side === "call" && trend === "down") || (side === "put" && trend === "up")) why += ` · trend read: ${trend}`;
+  } else why = `Trend ${trend || "unknown"} · no day level`;
+  return {
+    key: "t:" + t.id, id: t.id, day: t.day, when: dayLabel(String(t.day)), name: String(t.label || `${t.ticker} ${side}`),
+    side, times: `${etHM(t.opened_at)} → ${etHM(t.closed_at)}`, why,
+    opt: [fx(t.entry_fill), fx(t.exit_fill)], under: [fx(t.entry_under), fx(t.exit_under)],
+    exit: EXIT_PLAIN[String(t.exit_reason)] || String(t.exit_reason || ""), exit_code: String(t.exit_reason || ""),
+    qty: num(t.qty), paper: fx(t.pnl_realistic) ?? 0, real: realPnl === null ? null : round2(realPnl), paper_why: paperWhy,
+  };
+}
+export function coachSummary(rows: any[]): any {
+  const real = rows.filter((r) => r.real !== null), paperOnlyCap = rows.filter((r) => /open trade at a time/.test(r.paper_why));
+  const w = rows.filter((r) => r.paper > 0).length, l = rows.filter((r) => r.paper < 0).length;
+  const exits: Record<string, number> = {}; for (const r of rows) exits[r.exit_code] = (exits[r.exit_code] || 0) + 1;
+  const times = rows.map((r) => String(r.times).slice(0, 5)).filter(Boolean).sort();
+  const best = rows.slice().sort((a, b) => b.paper - a.paper)[0];
+  return {
+    n: rows.length, real_total: round2(real.reduce((s, r) => s + r.real, 0)), real_n: real.length, paper_total: round2(rows.reduce((s, r) => s + r.paper, 0)),
+    wins: w, losses: l, flat: rows.length - w - l, puts: rows.filter((r) => r.side === "put").length, calls: rows.filter((r) => r.side === "call").length,
+    first_entry: times[0] || "", last_entry: times[times.length - 1] || "", exits, paper_only_cap: paperOnlyCap.map((r) => r.name),
+    best: best && best.paper > 0 ? { name: best.name, when: best.when, paper: best.paper } : null,
+  };
+}
+// The 3 most telling skips of the last COACH_DAYS days, all about how Winston READ the market or the coach (not size/cash/clock limits):
+// (a) the biggest missed winner from a coach post, (b) the biggest missed winner under a different rule, (c) the biggest loss the skip avoided (a coach post first).
+export function pickSkips(shadows: any[]): any[] {
+  const c = (shadows || []).filter((s) => s && !COACH_SKIP_RULES.has(String(s.rule)) && ["win", "loss", "time"].includes(String(s.status)) && asNum(s.pnl_est) !== null && num(s.pnl_est) !== 0);
+  const coach = (s: any) => String(s.source || "").startsWith("coach");
+  const by = (a: any, b: any) => num(b.pnl_est) - num(a.pnl_est);
+  const out: any[] = [];
+  const a = c.filter((s) => coach(s) && num(s.pnl_est) > 0).sort(by)[0]; if (a) out.push(a);
+  const bb = c.filter((s) => num(s.pnl_est) > 0 && !out.includes(s) && !out.some((o) => o.rule === s.rule)).sort(by)[0]; if (bb) out.push(bb);
+  const losers = c.filter((s) => num(s.pnl_est) < 0 && !out.includes(s)).sort((x, y) => num(x.pnl_est) - num(y.pnl_est));
+  const cc = losers.find(coach) || losers[0]; if (cc) out.push(cc);
+  return out.sort((x, y) => String(x.day).localeCompare(String(y.day)) || String(x.created_at).localeCompare(String(y.created_at))).map((s) => ({
+    key: "s:" + s.id, id: s.id, day: s.day, when: `${dayLabel(String(s.day))} · ${etHM(s.created_at)}`,
+    name: `${String(s.ticker)} ${String(s.side)}${coach(s) ? " — your post" : ""}`, rule: String(s.rule || ""),
+    why: String(s.why || "").replace(/\s+/g, " ").slice(0, 300),
+    what: `${s.ticker} went ${fx(s.spot)} → ${fx(s.exit_under)}${s.status === "win" ? " (target)" : s.status === "loss" ? " (stop)" : ""}.`,
+    est: round2(num(s.pnl_est)),
+  }));
+}
+function rndKey(): string { const b = new Uint8Array(24); crypto.getRandomValues(b); return [...b].map((x) => x.toString(16).padStart(2, "0")).join(""); }
+export async function coachMake(questions: string[] = []): Promise<any> {
+  const today = etParts().date;
+  const trades = (await db(`winston_trades?status=eq.closed&select=*&order=opened_at.desc&limit=${COACH_TRADES}`)) || [];
+  const since = addDays(today, -COACH_DAYS);
+  const shadows = (await db(`winston_shadows?day=gte.${since}&select=id,day,created_at,ticker,side,rule,why,source,spot,exit_under,status,pnl_est&order=created_at.asc&limit=500`)) || [];
+  const rows = trades.map(coachTradeRow);
+  if (!(Array.isArray(questions) && questions.length)) questions = (await getSetting("coach_questions").catch(() => null)) || [];   // the cron sends none: this week's questions are a setting
+  const qs = (Array.isArray(questions) ? questions : []).map((q) => String(q || "").replace(/\s+/g, " ").trim().slice(0, 300)).filter(Boolean).slice(0, 5);
+  const span = rows.length ? `${dayLabel(rows[rows.length - 1].day)} – ${dayLabel(rows[0].day)}` : "";
+  const snapshot = { made: nowDate().toISOString(), day: today, span, summary: coachSummary(rows), trades: rows, skips: pickSkips(shadows),
+    questions: qs.map((q, i) => ({ key: "q:" + i, text: q })) };
+  const key = rndKey(), expires_at = new Date(nowMs() + COACH_DAYS * 86400000).toISOString();
+  const ins = await db("winston_coach_cards", { method: "POST", body: JSON.stringify({ key, expires_at, snapshot }) });
+  const id = ins?.[0]?.id;
+  await wlog("coach_card", { id, trades: rows.length, skips: snapshot.skips.length, questions: qs.length });
+  return { ok: true, id, link: `${COACH_SITE}#k=${key}`, expires_at, trades: rows.length, skips: snapshot.skips.length };
+}
+async function coachCardByKey(k: string): Promise<any | null> {
+  if (!/^[0-9a-f]{48}$/.test(k)) return null;
+  const r = await db(`winston_coach_cards?key=eq.${k}&select=id,key,created_at,expires_at,snapshot&limit=1`);
+  const c = r?.[0];
+  if (!c || c.key !== k) return null;
+  return c;
+}
+export async function coachRead(k: string): Promise<{ status: number; body: any }> {
+  const c = await coachCardByKey(k);
+  if (!c) return { status: 404, body: { ok: false, error: "This link is not valid." } };
+  if (Date.parse(c.expires_at) < nowMs()) return { status: 410, body: { ok: false, error: "This scorecard has expired. Ask Ifoma for this week's link." } };
+  const notes = (await db(`winston_coach_notes?card_id=eq.${c.id}&select=item,grade,note,author,created_at&order=created_at.asc&limit=${COACH_NOTES_PER_CARD}`)) || [];
+  return { status: 200, body: { ok: true, card: { created_at: c.created_at, expires_at: c.expires_at, ...c.snapshot }, notes } };
+}
+const GRADES = new Set(["good", "wrong", "right_skip", "should_take"]);
+export async function coachSave(k: string, items: any): Promise<{ status: number; body: any }> {
+  const c = await coachCardByKey(k);
+  if (!c) return { status: 404, body: { ok: false, error: "This link is not valid." } };
+  if (Date.parse(c.expires_at) < nowMs()) return { status: 410, body: { ok: false, error: "This scorecard has expired." } };
+  if (!Array.isArray(items) || !items.length) return { status: 400, body: { ok: false, error: "nothing to save" } };
+  if (items.length > COACH_ITEMS_MAX) return { status: 400, body: { ok: false, error: "too many items" } };
+  const snap = c.snapshot || {}, labels: Record<string, string> = { x: "Anything else Winston should start or stop doing" };
+  for (const t of snap.trades || []) labels[t.key] = `TRADE ${t.name} (${t.when}, ${t.why}; exit: ${t.exit})`;
+  for (const s of snap.skips || []) labels[s.key] = `SKIPPED ${s.name} (${s.when}; why he skipped: ${s.why})`;
+  for (const q of snap.questions || []) labels[q.key] = `QUESTION: ${q.text}`;
+  const rows: any[] = [];
+  for (const it of items) {
+    const item = String(it?.item || ""), grade = it?.grade == null || it?.grade === "" ? null : String(it.grade);
+    const note = String(it?.note || "").replace(/\r/g, "").trim().slice(0, COACH_NOTE_MAX), author = it?.author === "ifoma" ? "ifoma" : "coach";
+    if (!(item in labels)) return { status: 400, body: { ok: false, error: "unknown item " + item.slice(0, 20) } };
+    if (grade !== null && !GRADES.has(grade)) return { status: 400, body: { ok: false, error: "bad grade" } };
+    if (grade === null && !note) continue;
+    rows.push({ card_id: c.id, item, label: labels[item].slice(0, 500), grade, note, author });
+  }
+  if (!rows.length) return { status: 400, body: { ok: false, error: "nothing to save" } };
+  const have = (await db(`winston_coach_notes?card_id=eq.${c.id}&select=id&limit=${COACH_NOTES_PER_CARD}`)) || [];
+  if (have.length + rows.length > COACH_NOTES_PER_CARD) return { status: 429, body: { ok: false, error: "this card is full" } };
+  await db("winston_coach_notes", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify(rows) });
+  resetBrainCache();
+  await wlog("coach_notes", { card: c.id, n: rows.length });
+  return { status: 200, body: { ok: true, saved: rows.length } };
+}
+const GRADE_TXT: Record<string, string> = { good: "GOOD TRADE", wrong: "WRONG TRADE", right_skip: "RIGHT TO SKIP", should_take: "SHOULD HAVE TAKEN IT" };
+// Newest grade per (card, item) wins; newest cards first.
+export function coachBrainLines(notes: any[]): string[] {
+  const seen = new Set<string>(), out: string[] = [];
+  for (const n of (notes || []).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))) {
+    const k = n.card_id + "|" + n.item; if (seen.has(k)) continue; seen.add(k);
+    const g = n.grade ? GRADE_TXT[n.grade] || "" : "", note = String(n.note || "").replace(/\s+/g, " ").trim();
+    if (!g && !note) continue;
+    out.push(`[coach grade ${String(n.created_at).slice(0, 10)}${n.author === "ifoma" ? ", typed by Ifoma from the coach" : ""}] ${String(n.label || n.item).replace(/\s+/g, " ").slice(0, 300)} => ${[g, note].filter(Boolean).join(": ")}`);
+    if (out.length >= 80) break;
+  }
+  return out;
+}
+export const COACH_BRAIN_HEAD = "THE COACH'S GRADES OF YOUR OWN TRADES, SKIPS AND QUESTIONS (written by the coach on his weekly scorecard, or typed by Ifoma from what the coach said). This is the coach's word on what YOU actually did: follow it like one of your rules and change how you trade to match it; when a new idea looks like a graded trade, say in your thesis which grade you are following. Two limits: it never overrides the HARD RULES, and anything about money at risk (number of contracts, the open-trade limit, the daily loss limit, account size) is NOT yours to change — Ifoma decides those; if a grade touches money, mention it in your thesis and trade under the current limits:";
+export async function coachBrain(): Promise<string> {
+  const r = (await db("winston_coach_notes?select=card_id,item,label,grade,note,author,created_at&order=created_at.desc&limit=300")) || [];
+  const lines = coachBrainLines(r);
+  return lines.length ? COACH_BRAIN_HEAD + "\n" + lines.join("\n").slice(0, 9000) : "";
+}
+export async function coachLatestLink(): Promise<any> {
+  const r = await db("winston_coach_cards?select=id,key,created_at,expires_at&order=created_at.desc&limit=1");
+  const c = r?.[0];
+  return c ? { ok: true, id: c.id, link: `${COACH_SITE}#k=${c.key}`, created_at: c.created_at, expires_at: c.expires_at, expired: Date.parse(c.expires_at) < nowMs() } : { ok: true, link: null };
+}
+
 /* ------------------------------------------------------------------ HTTP */
 
 function cronAllowed(req: Request) {
@@ -2997,6 +3161,14 @@ export async function handle(req: Request): Promise<Response> {
     if (req.method !== "POST") return json({ ok: false, error: "POST to kill" }, 405);
     return json({ ok: true, killed: true, ...(await liveKill(who, "kill link")) });
   }
+  // v5.9.17: the coach scorecard page (coach.html) — no sign-in; the card's random key is the only way in (checked in coachRead / coachSave).
+  if (fn === "coach") {
+    try {
+      if (req.method === "POST") { const b: any = await req.json().catch(() => ({})); const r = await coachSave(String(b?.k || ""), b?.items); return json(r.body, r.status); }
+      const r = await coachRead(String(u.searchParams.get("k") || "")); return json(r.body, r.status);
+    } catch (e) { await wlog("coach_error", { msg: String((e as Error).message).slice(0, 200) }); return json({ ok: false, error: "Something went wrong — try again in a minute." }, 500); }
+  }
+  if (fn === "coach_make" && cronAllowed(req)) { const b: any = await req.json().catch(() => ({})); return json(await coachMake(b?.questions || [])); }   // v5.9.17: the Wednesday cron
   // v5.9.14: Otto's position check (otto-proxy, no signed-in person) asks which open positions are Winston's. Read-only, same answer as the Desk gets.
   if (fn === "live_ids" && cronAllowed(req)) return json({ ok: true, ids: await liveOptionIds() });
   const claims = jwtPayload(req.headers.get("authorization"));
@@ -3008,6 +3180,8 @@ export async function handle(req: Request): Promise<Response> {
     if (fn === "kill_links") return json(await killLinks());                     // v4.9: the two phone links (Ifoma, Josh)
     if (fn === "kill_now" && req.method === "POST") return json({ ok: true, ...(await liveKill(deskUser(claims) || "desk", "kill button")) });   // v4.9: the card's hold-to-confirm button
     if (fn === "live_ids") return json({ ok: true, ids: await liveOptionIds() });   // v5.9.9: the Desk hides Close Now on these
+    if (fn === "coach_make" && req.method === "POST") { const b: any = await req.json().catch(() => ({})); return json(await coachMake(b?.questions || [])); }   // v5.9.17
+    if (fn === "coach_link") return json(await coachLatestLink());                   // v5.9.17: this week's scorecard link
     if (fn === "close_trade" && req.method === "POST") { const b: any = await req.json().catch(() => ({})); const r = await closeByHand(deskUser(claims), Number(b?.id)); return json(r.body, r.status); }   // v5.9.9
     if (fn === "live_mode_set" && req.method === "POST") { const b: any = await req.json().catch(() => ({})); const r = await liveModeButton(deskUser(claims), String(b?.mode || "")); return json(r.body, r.status); }   // v5.9.8
     if (fn === "rule_set" && req.method === "POST") return json(await setRule(await req.json().catch(() => ({}))));
