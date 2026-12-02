@@ -24,7 +24,7 @@ export async function currentModel(): Promise<string> {
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,OPTIONS",
-  "access-control-allow-headers": "authorization,apikey,content-type,x-otto-cron",
+  "access-control-allow-headers": "authorization,apikey,content-type,x-otto-cron,x-coach-token",
   "access-control-max-age": "86400",
 };
 
@@ -83,6 +83,19 @@ async function md(service: "rh" | "tv", tool: string, args: any = {}): Promise<a
   const j = await r.json().catch(() => ({ ok: false, error: "HTTP " + r.status }));
   if (!j.ok) throw new Error(String(j.error || "gateway error").slice(0, 200));
   return j.data;
+}
+
+// v5.9.18: one phone alert to Ifoma through otto-proxy's push (fn=coach_notify, cron secret, fixed kind "coach"). It carries only a title, a body and a link:
+// otto-proxy never reads a Winston table for it (G4). A notification is a convenience: this never throws.
+async function pingOtto(title: string, body: string, url = "./#winston"): Promise<boolean> {
+  try {
+    if (T?.pingOtto) return !!(await T.pingOtto({ title, body, url }));
+    const base = Deno.env.get("SUPABASE_URL"), anon = Deno.env.get("SUPABASE_ANON_KEY"), sec = Deno.env.get("OTTO_CRON_SECRET");
+    if (!base || !anon || !sec) return false;
+    const r = await safeFetch(base + "/functions/v1/otto-proxy?fn=coach_notify", { method: "POST",
+      headers: { apikey: anon, authorization: "Bearer " + anon, "x-otto-cron": sec, "content-type": "application/json" }, body: JSON.stringify({ title, body, url }) });
+    return r.ok;
+  } catch { return false; }
 }
 
 /* ------------------------------------------------------------------ New York clock */
@@ -2977,7 +2990,8 @@ export async function killLinks() {
    The card is a frozen snapshot made once (cron Wednesday 4:20 PM ET, or fn=coach_make). The link carries a random key that is
    checked on every read and write; the card stops opening after 14 days. Notes are capped in count and length. */
 export const COACH_DAYS = 14, COACH_TRADES = 10, COACH_NOTE_MAX = 1000, COACH_ITEMS_MAX = 40, COACH_NOTES_PER_CARD = 400;
-export const COACH_SITE = "https://vinespaces.github.io/otto-trader/coach.html";
+export const COACH_SITE = "https://vinespaces.github.io/otto-trader/coach";   // v5.9.18: the ONE permanent link (no key in it); coach.html#k=<key> keeps working
+export const COACH_CODE_TRIES = 5, COACH_LOCK_MS = 60 * 60 * 1000, COACH_TOKENS_MAX = 20, COACH_WEEKS = 12;
 const COACH_SKIP_RULES = new Set(["PICK", "LIVE_CAP", "max_open", "time"]);   // size, cash, spread, open-trade and clock limits: Ifoma's settings, not the coach's read
 const EXIT_PLAIN: Record<string, string> = {
   target: "Target hit", wrong_if: "Stop hit (price reached the wrong-if level)", breakeven: "Breakeven stop hit",
@@ -3062,11 +3076,11 @@ export async function coachMake(questions: string[] = []): Promise<any> {
   const ins = await db("winston_coach_cards", { method: "POST", body: JSON.stringify({ key, expires_at, snapshot }) });
   const id = ins?.[0]?.id;
   await wlog("coach_card", { id, trades: rows.length, skips: snapshot.skips.length, questions: qs.length });
-  return { ok: true, id, link: `${COACH_SITE}#k=${key}`, expires_at, trades: rows.length, skips: snapshot.skips.length };
+  return { ok: true, id, link: COACH_SITE, key_link: `${COACH_SITE}#k=${key}`, expires_at, trades: rows.length, skips: snapshot.skips.length };
 }
 async function coachCardByKey(k: string): Promise<any | null> {
   if (!/^[0-9a-f]{48}$/.test(k)) return null;
-  const r = await db(`winston_coach_cards?key=eq.${k}&select=id,key,created_at,expires_at,snapshot&limit=1`);
+  const r = await db(`winston_coach_cards?key=eq.${k}&select=*&limit=1`);
   const c = r?.[0];
   if (!c || c.key !== k) return null;
   return c;
@@ -3076,41 +3090,197 @@ export async function coachRead(k: string): Promise<{ status: number; body: any 
   if (!c) return { status: 404, body: { ok: false, error: "This link is not valid." } };
   if (Date.parse(c.expires_at) < nowMs()) return { status: 410, body: { ok: false, error: "This scorecard has expired. Ask Ifoma for this week's link." } };
   const notes = (await db(`winston_coach_notes?card_id=eq.${c.id}&select=item,grade,note,author,created_at&order=created_at.asc&limit=${COACH_NOTES_PER_CARD}`)) || [];
-  return { status: 200, body: { ok: true, card: { created_at: c.created_at, expires_at: c.expires_at, ...c.snapshot }, notes } };
+  return { status: 200, body: { ok: true, mode: "key", card: { id: c.id, created_at: c.created_at, expires_at: c.expires_at, ...c.snapshot }, notes, next: coachNextDate(c.snapshot?.day), finished: !!c.pushed_all } };
 }
-const GRADES = new Set(["good", "wrong", "right_skip", "should_take"]);
-export async function coachSave(k: string, items: any): Promise<{ status: number; body: any }> {
-  const c = await coachCardByKey(k);
-  if (!c) return { status: 404, body: { ok: false, error: "This link is not valid." } };
-  if (Date.parse(c.expires_at) < nowMs()) return { status: 410, body: { ok: false, error: "This scorecard has expired." } };
-  if (!Array.isArray(items) || !items.length) return { status: 400, body: { ok: false, error: "nothing to save" } };
+const GRADES = new Set(["good", "wrong", "right_skip", "should_take", "skip"]);   // v5.9.18: + "skip" (the coach tapped "Skip this one"); it counts as answered and never reaches the brain
+
+/* ---- v5.9.18 (2 Dec 2026, approved mockup): ONE permanent link, a one-time 4-digit code, items that tuck away, a phone alert to Ifoma, grades kept for good.
+   The clean page (coach.html at /coach) asks for the code ONCE per phone. The code is checked HERE (never in the page): 5 wrong tries lock it for an hour and tell Ifoma.
+   A right code returns a random token; only its hash is stored (winston_settings.coach_access, service role only); the phone keeps the token. Grades go into Winston's brain,
+   so nothing about the page is open without the code or the token. The old key link (coach.html#k=<key>) keeps working until its card's 14 days are up. */
+const sha256hex = async (t: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("");
+function rndCode(): string { const b = new Uint32Array(1); do { crypto.getRandomValues(b); } while (b[0] >= 4294960000); return String(b[0] % 10000).padStart(4, "0"); }
+type CoachAccess = { code: string; tokens: { h: string; at: string }[]; n: number; locked_until: string | null };
+async function coachAccessGet(): Promise<CoachAccess> {
+  let a: any = await getSetting("coach_access").catch(() => null);
+  if (a == null) {
+    await db("winston_settings?on_conflict=key", { method: "POST", headers: { prefer: "resolution=ignore-duplicates,return=minimal" },
+      body: JSON.stringify({ key: "coach_access", value: { code: rndCode(), tokens: [], n: 0, locked_until: null }, updated_at: nowDate().toISOString() }) });
+    a = await getSetting("coach_access");
+  }
+  if (!a || !/^\d{4}$/.test(String(a.code || ""))) { a = { code: rndCode(), tokens: Array.isArray(a?.tokens) ? a.tokens : [], n: 0, locked_until: null }; await putSetting("coach_access", a); }
+  return { code: String(a.code), tokens: Array.isArray(a.tokens) ? a.tokens : [], n: num(a.n), locked_until: a.locked_until || null };
+}
+export async function coachUnlock(code: any): Promise<{ status: number; body: any }> {
+  const a = await coachAccessGet(), now = nowMs();
+  if (a.locked_until && Date.parse(a.locked_until) > now) return { status: 429, body: { ok: false, error: "Too many tries. Try again in an hour, or ask Ifoma." } };
+  const c = String(code ?? "").trim();
+  if (/^\d{4}$/.test(c) && c === a.code) {
+    const t = rndKey();
+    const tokens = [{ h: await sha256hex(t), at: nowDate().toISOString() }, ...a.tokens].slice(0, COACH_TOKENS_MAX);
+    await putSetting("coach_access", { ...a, tokens, n: 0, locked_until: null });
+    await wlog("coach_unlock", { phones: tokens.length });
+    return { status: 200, body: { ok: true, token: t } };
+  }
+  const n = a.n + 1;
+  if (n >= COACH_CODE_TRIES) {
+    await putSetting("coach_access", { ...a, n: 0, locked_until: new Date(now + COACH_LOCK_MS).toISOString() });
+    await wlog("coach_locked", { tries: n });
+    await pingOtto("Someone is guessing the scorecard code", `${n} wrong codes in a row on the coach's scorecard page. It is locked for an hour. If it was the coach, tell him his code: Winston → Coach grades → Show his code.`);
+    return { status: 429, body: { ok: false, error: "Too many tries. Try again in an hour, or ask Ifoma." } };
+  }
+  await putSetting("coach_access", { ...a, n });
+  return { status: 401, body: { ok: false, error: "That code isn't right.", tries_left: COACH_CODE_TRIES - n } };
+}
+async function coachTokenOk(t: any): Promise<boolean> {
+  const x = String(t ?? "");
+  if (!/^[0-9a-f]{48}$/.test(x)) return false;
+  const a = await coachAccessGet(), h = await sha256hex(x);
+  return a.tokens.some((y) => y.h === h);
+}
+const NEED_CODE = { status: 401, body: { ok: false, need_code: true, error: "Enter the code to open the scorecard." } };
+async function coachLatestCard(): Promise<any | null> { const r = await db("winston_coach_cards?select=*&order=created_at.desc&limit=1"); return r?.[0] || null; }
+async function coachCardById(id: any): Promise<any | null> { const n = Math.trunc(num(id)); if (!(n > 0)) return null; const r = await db(`winston_coach_cards?id=eq.${n}&select=*&limit=1`); return r?.[0] || null; }
+async function coachNotesOf(cardId: number): Promise<any[]> { return (await db(`winston_coach_notes?card_id=eq.${cardId}&select=item,grade,note,author,created_at&order=created_at.asc&limit=${COACH_NOTES_PER_CARD}`)) || []; }
+
+// Pure helpers: the same rule decides "answered" in the page, in the push and in the Otto section.
+export function coachItemKeys(snap: any): string[] {
+  return [...(snap?.trades || []).map((t: any) => t.key), ...(snap?.skips || []).map((s: any) => s.key), ...(snap?.questions || []).map((q: any) => q.key)].filter(Boolean);
+}
+export function coachLatest(notes: any[]): Record<string, any> {   // newest row per item
+  const m: Record<string, any> = {};
+  for (const n of (notes || []).slice().sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))) m[n.item] = n;
+  return m;
+}
+const isAnswer = (n: any) => !!n && (!!n.grade || !!String(n.note || "").trim());   // a grade (a skip counts) or a written note
+export function coachProgress(snap: any, notes: any[]): { total: number; answered: number; done: boolean } {
+  const L = coachLatest(notes), keys = coachItemKeys(snap), answered = keys.filter((k) => isAnswer(L[k])).length;
+  return { total: keys.length, answered, done: keys.length > 0 && answered >= keys.length };
+}
+export function coachVerdicts(snap: any, notes: any[]): { agree: number; disagree: number; skipped: number; questions: number } {
+  const L = coachLatest(notes), v = { agree: 0, disagree: 0, skipped: 0, questions: 0 };
+  for (const k of coachItemKeys(snap)) {
+    const n = L[k]; if (!isAnswer(n)) continue;
+    if (n.grade === "good" || n.grade === "right_skip") v.agree++; else if (n.grade === "wrong" || n.grade === "should_take") v.disagree++;
+    else if (n.grade === "skip") v.skipped++; else if (k.startsWith("q:")) v.questions++;
+  }
+  return v;
+}
+export function coachNextDate(cardDay: any): string {   // the next Wednesday card (made Wed 4:20 PM ET) after the later of the card's day and today
+  const e = etParts(), day = String(cardDay || "") || e.date;
+  const base = e.date > day ? (e.wd === "Wed" && e.min < 16 * 60 + 20 ? addDays(e.date, -1) : e.date) : day;
+  let d = addDays(base, 1);
+  for (let i = 0; i < 7; i++) { if (new Date(d + "T12:00:00Z").getUTCDay() === 3) return d; d = addDays(d, 1); }
+  return d;
+}
+const usd = (n: number) => `${n < 0 ? "−" : "+"}$${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
+
+// One push when he finishes (every trade, skip and question answered or skipped), or once when he taps "I'm done for now"; once more if a partial finish later becomes complete.
+// The card row is marked first (a conditional PATCH), so two taps at once send one alert. Never fails the save.
+async function coachNotifyIfDone(c: any, all: any[], finish: boolean): Promise<boolean> {
+  const snap = c.snapshot || {}, pr = coachProgress(snap, all), nowIso = nowDate().toISOString();
+  let won: any[] | null = null;
+  if (pr.done && !c.pushed_all) won = await db(`winston_coach_cards?id=eq.${c.id}&pushed_all=eq.false`, { method: "PATCH", body: JSON.stringify({ pushed_all: true, pushed_at: nowIso }) });
+  else if (finish && pr.answered > 0 && !c.pushed_at && !c.pushed_all) won = await db(`winston_coach_cards?id=eq.${c.id}&pushed_at=is.null`, { method: "PATCH", body: JSON.stringify({ pushed_at: nowIso }) });
+  if (!won?.length) return false;
+  const v = coachVerdicts(snap, all);
+  await wlog("coach_finished", { card: c.id, answered: pr.answered, total: pr.total, all: pr.done });
+  const sent = await pingOtto(pr.done ? "The coach finished Winston's scorecard" : "The coach answered part of Winston's scorecard",
+    `${pr.answered} of ${pr.total} answered · ${v.agree} agree with Winston · ${v.disagree} disagree. Winston already has the grades. Open Winston → Coach grades.`);
+  if (!sent) {   // the alert did not go: give the claim back so the next save tries again (the grades themselves are already kept)
+    await db(`winston_coach_cards?id=eq.${c.id}`, { method: "PATCH", body: JSON.stringify(pr.done ? { pushed_all: false, pushed_at: c.pushed_at ?? null } : { pushed_at: null }) }).catch(() => null);
+    await wlog("coach_error", { msg: "push not sent; will retry on the next save", card: c.id });
+    return false;
+  }
+  return true;
+}
+
+// Both doors (the old key link and the code + token) save through here. `c` is a winston_coach_cards row.
+async function coachSaveItems(c: any, items: any, finish: boolean): Promise<{ status: number; body: any }> {
+  if (!Array.isArray(items) || (!items.length && !finish)) return { status: 400, body: { ok: false, error: "nothing to save" } };
   if (items.length > COACH_ITEMS_MAX) return { status: 400, body: { ok: false, error: "too many items" } };
   const snap = c.snapshot || {}, labels: Record<string, string> = { x: "Anything else Winston should start or stop doing" };
   for (const t of snap.trades || []) labels[t.key] = `TRADE ${t.name} (${t.when}, ${t.why}; exit: ${t.exit})`;
   for (const s of snap.skips || []) labels[s.key] = `SKIPPED ${s.name} (${s.when}; why he skipped: ${s.why})`;
   for (const q of snap.questions || []) labels[q.key] = `QUESTION: ${q.text}`;
-  const rows: any[] = [];
+  const have = await coachNotesOf(c.id), L = coachLatest(have), rows: any[] = [];
+  let valid = 0;
   for (const it of items) {
     const item = String(it?.item || ""), grade = it?.grade == null || it?.grade === "" ? null : String(it.grade);
     const note = String(it?.note || "").replace(/\r/g, "").trim().slice(0, COACH_NOTE_MAX), author = it?.author === "ifoma" ? "ifoma" : "coach";
     if (!(item in labels)) return { status: 400, body: { ok: false, error: "unknown item " + item.slice(0, 20) } };
     if (grade !== null && !GRADES.has(grade)) return { status: 400, body: { ok: false, error: "bad grade" } };
     if (grade === null && !note) continue;
+    valid++;
+    const cur = L[item];
+    if (grade === "skip" && isAnswer(cur) && cur.grade !== "skip") continue;                                        // a skip never overwrites a real answer
+    if (cur && (cur.grade ?? null) === grade && String(cur.note || "") === note && cur.author === author) continue;   // nothing changed: no new row
     rows.push({ card_id: c.id, item, label: labels[item].slice(0, 500), grade, note, author });
   }
-  if (!rows.length) return { status: 400, body: { ok: false, error: "nothing to save" } };
-  const have = (await db(`winston_coach_notes?card_id=eq.${c.id}&select=id&limit=${COACH_NOTES_PER_CARD}`)) || [];
+  if (!valid && !finish) return { status: 400, body: { ok: false, error: "nothing to save" } };
   if (have.length + rows.length > COACH_NOTES_PER_CARD) return { status: 429, body: { ok: false, error: "this card is full" } };
-  await db("winston_coach_notes", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify(rows) });
-  resetBrainCache();
-  await wlog("coach_notes", { card: c.id, n: rows.length });
-  return { status: 200, body: { ok: true, saved: rows.length } };
+  if (rows.length) {
+    await db("winston_coach_notes", { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify(rows) });
+    resetBrainCache();
+    await wlog("coach_notes", { card: c.id, n: rows.length });
+  }
+  const stamp = nowDate().toISOString(), all = [...have, ...rows.map((r) => ({ ...r, created_at: stamp }))];
+  let pushed = false;
+  try { pushed = await coachNotifyIfDone(c, all, finish); } catch (e) { await wlog("coach_error", { msg: "push: " + String((e as Error).message).slice(0, 160) }); }
+  const pr = coachProgress(snap, all);
+  return { status: 200, body: { ok: true, saved: rows.length, answered: pr.answered, total: pr.total, done: pr.done, pushed } };
+}
+export async function coachSave(k: string, items: any, finish = false): Promise<{ status: number; body: any }> {   // the old key door
+  const c = await coachCardByKey(k);
+  if (!c) return { status: 404, body: { ok: false, error: "This link is not valid." } };
+  if (Date.parse(c.expires_at) < nowMs()) return { status: 410, body: { ok: false, error: "This scorecard has expired." } };
+  return coachSaveItems(c, items, finish);
+}
+export async function coachSaveToken(t: any, cardId: any, items: any, finish = false): Promise<{ status: number; body: any }> {   // the code door
+  if (!(await coachTokenOk(t))) return NEED_CODE;
+  const c = cardId ? await coachCardById(cardId) : await coachLatestCard();
+  if (!c) return { status: 404, body: { ok: false, error: "No scorecard yet." } };
+  return coachSaveItems(c, items, finish);
+}
+// The weeks list: every card (newest first, kept for good — nothing expires on this door) with how many items were answered.
+async function coachWeeks(): Promise<{ cards: any[]; weeks: any[] }> {
+  const cards = (await db(`winston_coach_cards?select=id,created_at,snapshot,pushed_all,pushed_at&order=created_at.desc&limit=${COACH_WEEKS}`)) || [];
+  const notes = cards.length ? ((await db("winston_coach_notes?select=card_id,item,grade,note,created_at&order=created_at.asc&limit=3000")) || []) : [];
+  const weeks = cards.map((c: any) => {
+    const pr = coachProgress(c.snapshot, notes.filter((n: any) => n.card_id === c.id));
+    return { id: c.id, day: String(c.snapshot?.day || String(c.created_at).slice(0, 10)), total: pr.total, answered: pr.answered, done: pr.done, finished: !!c.pushed_all };
+  });
+  return { cards, weeks };
+}
+export async function coachReadToken(t: any, cardId?: any): Promise<{ status: number; body: any }> {
+  if (!(await coachTokenOk(t))) return NEED_CODE;
+  const latest = await coachLatestCard();
+  const c = cardId ? await coachCardById(cardId) : latest;
+  if (!c) return { status: 404, body: { ok: false, error: "No scorecard yet. The first one is made on Wednesday at 4:20 PM." } };
+  const { weeks } = await coachWeeks();
+  return { status: 200, body: { ok: true, mode: "token", card: { id: c.id, created_at: c.created_at, ...c.snapshot }, notes: await coachNotesOf(c.id),
+    weeks, current: c.id, latest: latest?.id ?? c.id, next: coachNextDate(latest?.snapshot?.day), finished: !!c.pushed_all } };
+}
+// The Otto section ("Coach grades", signed-in desk only): the link, his code, this week's status, his verdicts, every week, and the rows of the chosen week.
+export async function coachGrades(cardId?: any): Promise<any> {
+  const a = await coachAccessGet(), latest = await coachLatestCard();
+  const c = cardId ? await coachCardById(cardId) : latest;
+  if (!c) return { ok: true, link: COACH_SITE, code: a.code, phones: a.tokens.length, locked: !!(a.locked_until && Date.parse(a.locked_until) > nowMs()), card: null, weeks: [], rows: [], next: coachNextDate(null) };
+  const { weeks } = await coachWeeks(), notes = await coachNotesOf(c.id), L = coachLatest(notes), snap = c.snapshot || {}, pr = coachProgress(snap, notes);
+  const rows: any[] = [];
+  for (const t of snap.trades || []) { const n = L[t.key]; rows.push({ kind: "trade", key: t.key, day: t.day, name: t.name, result: t.real !== null ? `${usd(t.real)} real` : `${usd(t.paper)} paper`, grade: n?.grade || null, note: n?.note || "", author: n?.author || null }); }
+  for (const s of snap.skips || []) { const n = L[s.key]; rows.push({ kind: "skip", key: s.key, day: s.day, name: s.name, result: `skipped · est. ${usd(s.est)}`, grade: n?.grade || null, note: n?.note || "", author: n?.author || null }); }
+  for (const q of snap.questions || []) { const n = L[q.key]; rows.push({ kind: "question", key: q.key, day: snap.day, name: q.text, result: "question", grade: n?.grade || null, note: n?.note || "", author: n?.author || null }); }
+  if (L.x && isAnswer(L.x)) rows.push({ kind: "extra", key: "x", day: snap.day, name: "Anything else for Winston", result: "", grade: null, note: L.x.note || "", author: L.x.author || null });
+  return { ok: true, link: COACH_SITE, code: a.code, phones: a.tokens.length, locked: !!(a.locked_until && Date.parse(a.locked_until) > nowMs()),
+    card: { id: c.id, day: String(snap.day || ""), made: c.created_at, total: pr.total, answered: pr.answered, done: pr.done, finished: !!c.pushed_all, partial: !!c.pushed_at && !c.pushed_all },
+    verdicts: coachVerdicts(snap, notes), weeks, current: c.id, rows, next: coachNextDate(latest?.snapshot?.day) };
 }
 const GRADE_TXT: Record<string, string> = { good: "GOOD TRADE", wrong: "WRONG TRADE", right_skip: "RIGHT TO SKIP", should_take: "SHOULD HAVE TAKEN IT" };
 // Newest grade per (card, item) wins; newest cards first.
 export function coachBrainLines(notes: any[]): string[] {
   const seen = new Set<string>(), out: string[] = [];
-  for (const n of (notes || []).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))) {
+  for (const n of (notes || []).filter((x) => x?.grade !== "skip").sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))) {
     const k = n.card_id + "|" + n.item; if (seen.has(k)) continue; seen.add(k);
     const g = n.grade ? GRADE_TXT[n.grade] || "" : "", note = String(n.note || "").replace(/\s+/g, " ").trim();
     if (!g && !note) continue;
@@ -3128,7 +3298,7 @@ export async function coachBrain(): Promise<string> {
 export async function coachLatestLink(): Promise<any> {
   const r = await db("winston_coach_cards?select=id,key,created_at,expires_at&order=created_at.desc&limit=1");
   const c = r?.[0];
-  return c ? { ok: true, id: c.id, link: `${COACH_SITE}#k=${c.key}`, created_at: c.created_at, expires_at: c.expires_at, expired: Date.parse(c.expires_at) < nowMs() } : { ok: true, link: null };
+  return c ? { ok: true, id: c.id, link: COACH_SITE, key_link: `${COACH_SITE}#k=${c.key}`, created_at: c.created_at, expires_at: c.expires_at, expired: Date.parse(c.expires_at) < nowMs() } : { ok: true, link: COACH_SITE };
 }
 
 /* ------------------------------------------------------------------ HTTP */
@@ -3162,10 +3332,18 @@ export async function handle(req: Request): Promise<Response> {
     return json({ ok: true, killed: true, ...(await liveKill(who, "kill link")) });
   }
   // v5.9.17: the coach scorecard page (coach.html) — no sign-in; the card's random key is the only way in (checked in coachRead / coachSave).
-  if (fn === "coach") {
+  if (fn === "coach" || fn === "coach_unlock") {
     try {
-      if (req.method === "POST") { const b: any = await req.json().catch(() => ({})); const r = await coachSave(String(b?.k || ""), b?.items); return json(r.body, r.status); }
-      const r = await coachRead(String(u.searchParams.get("k") || "")); return json(r.body, r.status);
+      const tok = req.headers.get("x-coach-token") || "";   // v5.9.18: the phone's token (from the one-time code), in a header so it never lands in a URL log
+      if (fn === "coach_unlock") { if (req.method !== "POST") return json({ ok: false, error: "POST the code" }, 405); const b: any = await req.json().catch(() => ({})); const r = await coachUnlock(b?.code); return json(r.body, r.status); }
+      if (req.method === "POST") {
+        const b: any = await req.json().catch(() => ({}));
+        const r = b?.k ? await coachSave(String(b.k), b?.items, !!b?.finish) : await coachSaveToken(tok, b?.card, b?.items, !!b?.finish);
+        return json(r.body, r.status);
+      }
+      const k = String(u.searchParams.get("k") || "");
+      const r = k ? await coachRead(k) : await coachReadToken(tok, u.searchParams.get("card"));
+      return json(r.body, r.status);
     } catch (e) { await wlog("coach_error", { msg: String((e as Error).message).slice(0, 200) }); return json({ ok: false, error: "Something went wrong — try again in a minute." }, 500); }
   }
   if (fn === "coach_make" && cronAllowed(req)) { const b: any = await req.json().catch(() => ({})); return json(await coachMake(b?.questions || [])); }   // v5.9.17: the Wednesday cron
@@ -3182,6 +3360,7 @@ export async function handle(req: Request): Promise<Response> {
     if (fn === "live_ids") return json({ ok: true, ids: await liveOptionIds() });   // v5.9.9: the Desk hides Close Now on these
     if (fn === "coach_make" && req.method === "POST") { const b: any = await req.json().catch(() => ({})); return json(await coachMake(b?.questions || [])); }   // v5.9.17
     if (fn === "coach_link") return json(await coachLatestLink());                   // v5.9.17: this week's scorecard link
+    if (fn === "coach_grades") return json(await coachGrades(u.searchParams.get("card")));   // v5.9.18: the Otto section "Coach grades" (link, his code, the weeks, every grade)
     if (fn === "close_trade" && req.method === "POST") { const b: any = await req.json().catch(() => ({})); const r = await closeByHand(deskUser(claims), Number(b?.id)); return json(r.body, r.status); }   // v5.9.9
     if (fn === "live_mode_set" && req.method === "POST") { const b: any = await req.json().catch(() => ({})); const r = await liveModeButton(deskUser(claims), String(b?.mode || "")); return json(r.body, r.status); }   // v5.9.8
     if (fn === "rule_set" && req.method === "POST") return json(await setRule(await req.json().catch(() => ({}))));

@@ -46,5 +46,5 @@ Deno.test("v5.9.13 the trade row uses the lines; the labels are words, not colou
   assert(html.includes("${winPRHtml(t)}</div></div>`};"), "the row renders winPRHtml");
   assert(!html.includes('<div class="p ${wn?"up":ls?"dn":""}">${o?"—":wm(+t.pnl_realistic)}</div>'), "the old single P&L column is gone");
   assert(/\.win43-pr \.tg\.re\{background:var\(--gold/.test(html), "REAL tag is gold");
-  assert(html.includes('const BUILD="5.9.13"'), "BUILD bumped");
+  assert(/const BUILD="5\.9\.(1[3-9]|[2-9]\d)"/.test(html), "BUILD bumped (5.9.13 or later)");
 });

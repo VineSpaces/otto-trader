@@ -5,47 +5,70 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<title>Winston — Coach Scorecard</title>
+<title>Winston's scorecard</title>
 <style>
-  :root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--txt:#e9ecf2;--mute:#9aa3b2;--g:#2fbf71;--r:#e5484d;--y:#f5a524;--b:#4c8dff}
+  /* v5.9.18: the coach's scorecard on one permanent link. Blue + orange plus words and marks (the coach is color deficient: nothing relies on red / green). */
+  :root{--bg:#0f1115;--card:#181b22;--row:#14171d;--field:#11141a;--line:#2a2f3a;--line2:#4a5160;--txt:#e9ecf2;--mute:#b3bac6;--gold:#e0b85a;--blue:#8fc0ff;--orange:#f5b041}
   *{box-sizing:border-box}
-  body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-  .wrap{max-width:480px;margin:0 auto;padding:16px 14px 60px}
-  h1{font-size:22px;margin:4px 0 2px}
-  .sub{color:var(--mute);font-size:14px;margin-bottom:14px}
-  .tot{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
-  .box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
-  .box .k{color:var(--mute);font-size:12px;text-transform:uppercase;letter-spacing:.04em}
-  .box .v{font-size:24px;font-weight:700;margin-top:2px}
-  .box .n{color:var(--mute);font-size:13px}
-  .pos{color:var(--g)} .neg{color:var(--r)} .flat{color:var(--mute)}
-  h2{font-size:17px;margin:22px 0 8px}
-  ul.pat{margin:0;padding-left:18px} ul.pat li{margin:4px 0}
-  .trade,.q{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:10px 0}
-  .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-  .name{font-weight:700;font-size:17px}
-  .when{color:var(--mute);font-size:13px;white-space:nowrap}
-  .tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--mute);color:var(--mute);margin:6px 6px 0 0}
-  .tag.real{border-color:var(--b);color:var(--b)}
-  .row{display:flex;justify-content:space-between;font-size:14px;margin-top:6px;gap:12px}
-  .row span:first-child{color:var(--mute);white-space:nowrap}
-  .row span:last-child{text-align:right}
-  .money{display:flex;gap:16px;margin-top:8px;font-size:15px}
-  .money b{font-size:17px}
-  .fb{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
-  .btns{display:flex;gap:8px}
-  .btns button{flex:1;padding:10px 6px;border-radius:10px;border:1px solid var(--line);background:#11141a;color:var(--txt);font-size:15px}
-  .btns button.on.ok{background:var(--g);border-color:var(--g);color:#04210f}
-  .btns button.on.no{background:var(--r);border-color:var(--r);color:#2a0507}
-  textarea{width:100%;margin-top:8px;min-height:44px;background:#11141a;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:8px;font:inherit;font-size:16px}
-  .who{display:flex;gap:12px;margin-top:14px;font-size:14px;color:var(--mute);align-items:center;justify-content:center}
-  .who label{display:flex;gap:4px;align-items:center}
-  .was{font-size:13px;color:var(--mute);margin-top:6px}
-  .foot{color:var(--mute);font-size:13px;margin-top:18px;text-align:center}
-  .save{width:100%;padding:14px;border-radius:12px;border:0;background:var(--b);color:#fff;font-size:17px;font-weight:700;margin-top:16px}
-  .save:disabled{opacity:.6}
-  .msg{text-align:center;margin-top:10px;font-size:15px}
-  .err{background:var(--card);border:1px solid var(--r);border-radius:12px;padding:16px;margin-top:30px;text-align:center}
+  body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  button,input,textarea{font-family:inherit}
+  a{color:var(--gold)}
+  .wrap{max-width:480px;margin:0 auto;padding:20px 16px 48px;display:flex;flex-direction:column;gap:16px}
+  .url{font-size:13px;color:var(--mute)}
+  h1{margin:0;font-size:24px;font-weight:700}
+  .sub{font-size:14px;color:var(--mute)}
+  .head{display:flex;flex-direction:column;gap:4px}
+  .eyebrow{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+  .prog{display:flex;flex-direction:column;gap:8px}
+  .prog .t{display:flex;justify-content:space-between;font-size:14px}
+  .prog .t b{font-weight:600}.prog .t span{color:var(--mute)}
+  .bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+  .bar i{display:block;height:8px;background:var(--gold)}
+  .list{display:flex;flex-direction:column;gap:6px}
+  .done-row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--row);color:var(--txt);font-size:14px;text-align:left;width:100%;cursor:pointer}
+  .done-row .v{font-weight:600;white-space:nowrap}
+  .v.good{color:var(--blue)}.v.bad{color:var(--orange)}.v.plain{color:var(--txt)}.v.mute{color:var(--mute)}
+  .todo-row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:40px;padding:8px 12px;border-radius:10px;border:1px dashed var(--line);background:transparent;color:var(--mute);font-size:14px;text-align:left;width:100%;cursor:pointer}
+  .now{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:14px;border:1px solid var(--gold);background:var(--card)}
+  .now .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .now .top .k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--gold);font-weight:600}
+  .now .top .d{font-size:13px;color:var(--mute)}
+  .now .nm{font-size:20px;font-weight:700;overflow-wrap:anywhere}
+  .pill{align-self:flex-start;font-size:12px;padding:3px 10px;border-radius:99px;border:1px solid var(--mute);color:var(--mute)}
+  .pill.real{border-color:var(--blue);color:var(--blue)}
+  .facts{display:grid;grid-template-columns:96px minmax(0,1fr);gap:8px 12px;font-size:14px}
+  .facts span:nth-child(odd){color:var(--mute)}
+  .facts b{font-weight:700}
+  .q-text{font-size:17px;line-height:1.45;overflow-wrap:anywhere}
+  .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .g{min-height:52px;border-radius:12px;border:1px solid var(--line2);background:var(--field);color:var(--txt);font-size:16px;font-weight:600;cursor:pointer}
+  .g.good{border-color:var(--blue);color:var(--blue)}.g.bad{border-color:var(--orange);color:var(--orange)}
+  .g.on.good{background:var(--blue);color:#06182e}.g.on.bad{background:var(--orange);color:#2a1700}
+  label.f{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--mute)}
+  textarea{min-height:56px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--txt);padding:10px;font-size:16px;width:100%}
+  .act{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .act a,.link{font-size:14px;background:none;border:0;color:var(--gold);padding:0;cursor:pointer;text-decoration:underline}
+  .primary{min-height:44px;padding:0 20px;border-radius:10px;border:0;background:var(--gold);color:#1a1405;font-size:15px;font-weight:700;cursor:pointer}
+  .primary:disabled{opacity:.6;cursor:default}
+  .msg{font-size:14px;min-height:1px}
+  .msg.err{color:var(--orange)}
+  .note{font-size:13px;color:var(--mute);text-align:center;line-height:1.5}
+  .alldone{display:flex;flex-direction:column;gap:8px;padding:18px 16px;border-radius:14px;border:1px solid var(--gold);background:var(--card);text-align:center}
+  .alldone .big{font-size:22px;font-weight:700}
+  .alldone .s{font-size:15px;color:var(--mute);line-height:1.5}
+  .alldone .n{font-size:14px;margin-top:4px}
+  .week-row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--mute);font-size:14px;text-align:left;width:100%;cursor:pointer}
+  /* the code screen */
+  .gate{display:flex;flex-direction:column;gap:20px;align-items:center;text-align:center;margin-top:90px}
+  .gate h1{font-size:26px}
+  .gate p{margin:0;font-size:16px;color:var(--mute);line-height:1.5}
+  .digits{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;width:280px}
+  .digits input{height:64px;min-width:0;border-radius:12px;border:1px solid var(--line2);background:var(--card);color:var(--txt);font-size:28px;font-weight:700;text-align:center}
+  .digits input:focus{border-color:var(--gold);outline:0}
+  .gate .primary{width:280px;min-height:52px;border-radius:12px;font-size:17px}
+  .gate .why{font-size:13px}
+  .failbox{background:var(--card);border:1px solid var(--orange);border-radius:12px;padding:16px;margin-top:30px;text-align:center}
+  .sr{position:absolute;left:-9999px}
 </style>
 </head>
 <body>
@@ -53,101 +76,210 @@
 <script src="config.js"></script>
 <script>
 (function(){
-const O=window.OTTO||{}, K=new URLSearchParams(location.hash.slice(1)).get("k")||"";
-const API=O.url+"/functions/v1/winston?fn=coach";
-const H={apikey:O.anon,authorization:"Bearer "+O.anon,"content-type":"application/json"};
+const O=window.OTTO||{}, HASH=new URLSearchParams(location.hash.slice(1)), KEY=HASH.get("k")||"";
+const API=O.url+"/functions/v1/winston?fn=";
 const app=document.getElementById("app");
 const esc=(s)=>String(s==null?"":s).replace(/[&<>"']/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const $=(v)=>(v=Math.round(Number(v)||0))>0?`<span class="pos">+$${v.toLocaleString()}</span>`:v<0?`<span class="neg">−$${(-v).toLocaleString()}</span>`:`<span class="flat">$0</span>`;
+const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const SS={get(k){try{return sessionStorage.getItem(k)}catch(e){return null}},set(k,v){try{sessionStorage.setItem(k,v)}catch(e){}}};
+const TOKEN_KEY="ottoCoachToken";
+const DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const dl=(iso)=>{const d=new Date(String(iso||"")+"T12:00:00Z");return isNaN(d)?"":DOW[d.getUTCDay()]+" "+d.getUTCDate()+" "+MON[d.getUTCMonth()]};
+const t12=(hm)=>{const m=String(hm||"").match(/^(\d{1,2}):(\d{2})/);if(!m)return String(hm||"");const h=+m[1];return (h%12||12)+":"+m[2]+" "+(h>=12?"PM":"AM")};
 const f2=(n)=>n==null?"—":Number(n).toFixed(2);
-const fail=(m)=>{app.innerHTML=`<div class="err">${esc(m)}</div>`;};
-const G={good:"👍 Good trade",wrong:"👎 Wrong",right_skip:"👍 Right to skip",should_take:"👎 Should've taken"};
-const EX={target:"hit target",rebalance:"closed early by the rebalance rule",coach_exit:"closed by your indecision-candle exit",breakeven:"stopped at breakeven",wrong_if:"stopped out",time:"time exit",trail:"trailing stop",flat_close:"closed at end of day"};
-let state={};   // item -> {grade, note}
+const usdW=(n)=>{n=Math.round(Number(n)||0);return n>0?"Made $"+n.toLocaleString():n<0?"Lost $"+(-n).toLocaleString():"Broke even"};
+const GL={good:["✓ Good trade","good"],wrong:["✕ Wrong trade","bad"],right_skip:["✓ Right to skip","good"],should_take:["✕ Should've taken","bad"],skip:["Skipped","mute"]};
+const EDIT_Q="Anything else Winston should start or stop doing";
 
-async function load(){
-  if(!K){fail("This link is missing its key. Ask Ifoma for this week's link.");return;}
+let S={mode:KEY?"key":"token",card:null,L:{},weeks:[],current:null,latest:null,next:"",finished:false,editing:null,draft:{grade:null,note:""},busy:false,msg:"",finishMsg:""};
+
+function headers(){const h={apikey:O.anon,authorization:"Bearer "+O.anon,"content-type":"application/json"};const t=LS.get(TOKEN_KEY);if(t&&S.mode==="token")h["x-coach-token"]=t;return h}
+function author(){return SS.get("ottoCoachAuthor")==="ifoma"?"ifoma":"coach"}
+function fail(m){app.innerHTML='<div class="failbox" role="alert">'+esc(m)+'</div>'}
+
+/* ---------- items: the same order and the same "answered" rule as the server ---------- */
+function items(){
+  const c=S.card||{},out=[];
+  (c.trades||[]).forEach((x)=>out.push({key:x.key,kind:"trade",x}));
+  (c.skips||[]).forEach((x)=>out.push({key:x.key,kind:"skip",x}));
+  (c.questions||[]).forEach((x)=>out.push({key:x.key,kind:"question",x}));
+  return out;
+}
+const answered=(it)=>{const n=S.L[it.key];return !!n&&(!!n.grade||!!String(n.note||"").trim())};
+function latestMap(notes){const m={};(notes||[]).slice().sort((a,b)=>String(a.created_at).localeCompare(String(b.created_at))).forEach((n)=>{m[n.item]=n});return m}
+function nextOpen(){return items().find((it)=>!answered(it))||null}
+function label(it){
+  const x=it.x;
+  if(it.kind==="trade")return esc(x.name)+" · "+esc(dl(x.day));
+  if(it.kind==="skip")return esc(x.name)+" · skipped "+esc(dl(x.day));
+  return esc(x.text);
+}
+function verdict(it){
+  const n=S.L[it.key];if(!n)return"";
+  if(n.grade&&GL[n.grade])return '<span class="v '+GL[n.grade][1]+'">'+GL[n.grade][0]+'</span>';
+  if(it.kind==="question")return '<span class="v plain">Answered</span>';
+  return '<span class="v plain">Noted</span>';
+}
+
+/* ---------- loading ---------- */
+async function load(cardId){
+  let url=KEY?API+"coach&k="+encodeURIComponent(KEY):API+"coach"+(cardId?"&card="+encodeURIComponent(cardId):"");
+  if(!KEY&&!LS.get(TOKEN_KEY)){gate();return}
   try{
-    const r=await fetch(API+"&k="+encodeURIComponent(K),{headers:H}); const j=await r.json().catch(()=>({}));
-    if(!r.ok||!j.ok){fail(j.error||"Could not open the scorecard.");return;}
-    render(j.card,j.notes||[]);
-  }catch(e){fail("Could not reach Otto. Check your connection and refresh.");}
+    const r=await fetch(url,{headers:headers()}),j=await r.json().catch(()=>({}));
+    if(r.status===401&&j.need_code){LS.del(TOKEN_KEY);gate();return}
+    if(!r.ok||!j.ok){fail(j.error||"Could not open the scorecard.");return}
+    S.card=j.card;S.L=latestMap(j.notes);S.weeks=j.weeks||[];S.current=j.current||(j.card&&j.card.id);S.latest=j.latest||S.current;S.next=j.next||"";S.finished=!!j.finished;
+    S.editing=null;S.msg="";S.finishMsg="";S.draft=draftFor(nextOpen());
+    render();
+  }catch(e){fail("Could not reach Otto. Check your connection and refresh.")}
 }
-function latest(notes){const m={};for(const n of notes)m[n.item]=n;return m;}
-function fbBlock(key,kind,prev){
-  const a=kind==="t"?["good","wrong"]:["right_skip","should_take"];
-  return `<div class="fb" data-k="${esc(key)}">
-   <div class="btns">${a.map((g,i)=>`<button type="button" class="${i?"no":"ok"}${prev&&prev.grade===g?" on":""}" data-g="${g}">${G[g]}</button>`).join("")}</div>
-   <textarea placeholder="${kind==="t"?"What would you have done? (optional)":"What should the rule be? (optional)"}"></textarea>
-   ${prev?`<div class="was">Saved: ${prev.grade?esc(G[prev.grade]):""}${prev.note?" — "+esc(prev.note):""} (${prev.author==="ifoma"?"typed by Ifoma":"Coach"})</div>`:""}
-  </div>`;
-}
-function render(c,notes){
-  const s=c.summary||{}, L=latest(notes);
-  const exits=Object.entries(s.exits||{}).sort((a,b)=>b[1]-a[1]).map(([k,n])=>`${n} ${EX[k]||k}`).join(", ");
-  const pat=[
-    `${s.wins} winners, ${s.losses} losers, ${s.flat} flat (paper).${s.best?` Biggest winner: ${esc(s.best.name)} on ${esc(s.best.when)} (${$(s.best.paper)}).`:""}`,
-    `${s.puts} of ${s.n} were puts. Entries between ${esc(s.first_entry)} and ${esc(s.last_entry)}.`,
-    `Exits: ${esc(exits)}.`,
-  ];
-  if((s.paper_only_cap||[]).length)pat.push(`${s.paper_only_cap.length} stayed paper only because the real account allows 1 open trade at a time.`);
-  const exp=new Date(c.expires_at).toLocaleDateString("en-US",{month:"short",day:"numeric"});
-  app.innerHTML=`
-  <h1>Winston's last ${s.n} trades</h1>
-  <div class="sub">${esc(c.span)} · for Thursday's call · about 5–7 minutes</div>
-  <div class="tot">
-    <div class="box"><div class="k">Real account</div><div class="v">${$(s.real_total)}</div><div class="n">${s.real_n} trades · 1 contract each</div></div>
-    <div class="box"><div class="k">Winston's paper count</div><div class="v">${$(s.paper_total)}</div><div class="n">all ${s.n}</div></div>
-  </div>
-  <h2>What we're seeing</h2><ul class="pat">${pat.map((p)=>`<li>${p}</li>`).join("")}</ul>
-  <h2>Grade each trade</h2>
-  ${(c.trades||[]).map((x)=>`<div class="trade">
-    <div class="top"><span class="name">${esc(x.name)}</span><span class="when">${esc(x.when)}</span></div>
-    <span class="tag ${x.real===null?"":"real"}">${x.real===null?esc(x.paper_why):"Real money · 1 contract"}</span>
-    <div class="row"><span>Why</span><span>${esc(x.why)}</span></div>
-    <div class="row"><span>Time</span><span>${esc(x.times)}</span></div>
-    <div class="row"><span>Option price</span><span>${f2(x.opt[0])} → ${f2(x.opt[1])}</span></div>
-    <div class="row"><span>Stock price</span><span>${f2(x.under[0])} → ${f2(x.under[1])}</span></div>
-    <div class="row"><span>Exit</span><span>${esc(x.exit)}</span></div>
-    <div class="money">${x.real!==null?`<div>Real: <b>${$(x.real)}</b></div>`:""}<div>Paper (${x.qty}): <b>${$(x.paper)}</b></div></div>
-    ${fbBlock(x.key,"t",L[x.key])}</div>`).join("")}
-  ${(c.skips||[]).length?`<h2>${c.skips.length} trades Winston skipped</h2>
-  <div class="sub" style="margin-bottom:6px">He tracked these but didn't take them. Was skipping right? Dollars are his estimates.</div>
-  ${c.skips.map((x)=>`<div class="trade">
-    <div class="top"><span class="name">${esc(x.name)}</span><span class="when">${esc(x.when)}</span></div>
-    <span class="tag">Skipped · ${x.est>0?"would have won":"would have lost"}</span>
-    <div class="row"><span>Why skipped</span><span>${esc(x.why)}</span></div>
-    <div class="row"><span>What happened</span><span>${esc(x.what)}</span></div>
-    <div class="money"><div>Estimate: <b>${$(x.est)}</b></div></div>
-    ${fbBlock(x.key,"s",L[x.key])}</div>`).join("")}`:""}
-  <h2>Questions for you</h2>
-  ${(c.questions||[]).map((q)=>`<div class="q" data-k="${esc(q.key)}">${esc(q.text)}<textarea placeholder="Answer…"></textarea>${L[q.key]?`<div class="was">Saved: ${esc(L[q.key].note)}</div>`:""}</div>`).join("")}
-  <div class="q" data-k="x"><b>Anything else</b> Winston should start or stop doing?<textarea placeholder="Your note…"></textarea>${L.x?`<div class="was">Saved: ${esc(L.x.note)}</div>`:""}</div>
-  <div class="who">Typed by: <label><input type="radio" name="who" value="coach" checked> Coach</label><label><input type="radio" name="who" value="ifoma"> Ifoma</label></div>
-  <button class="save" id="save">Save feedback</button><div class="msg" id="msg"></div>
-  <div class="foot">Whatever the coach writes here goes into Winston's rules.<br>Private link · open until ${esc(exp)}</div>`;
-  app.querySelectorAll(".btns button").forEach((b)=>b.addEventListener("click",()=>{
-    const on=b.classList.contains("on"); b.parentNode.querySelectorAll("button").forEach((x)=>x.classList.remove("on")); if(!on)b.classList.add("on");
-  }));
-  document.getElementById("save").addEventListener("click",save);
-}
-async function save(){
-  const btn=document.getElementById("save"), msg=document.getElementById("msg");
-  const author=(document.querySelector('input[name="who"]:checked')||{}).value||"coach";
-  const items=[];
-  app.querySelectorAll("[data-k]").forEach((el)=>{
-    const on=el.querySelector(".btns button.on"), ta=el.querySelector("textarea");
-    const grade=on?on.dataset.g:null, note=ta?ta.value.trim():"";
-    if(grade||note)items.push({item:el.dataset.k,grade,note,author});
+function draftFor(it){const n=it&&S.L[it.key];return{grade:n&&n.grade&&n.grade!=="skip"?n.grade:null,note:n?String(n.note||""):""}}
+
+/* ---------- the code screen ---------- */
+function gate(msg){
+  app.innerHTML='<div class="url">vinespaces.github.io/otto-trader/coach</div><div class="gate"><h1>Winston\'s scorecard</h1><p>Enter the 4-digit code Ifoma gave you.<br>You only do this once on this phone.</p>'+
+   '<div class="digits" id="digits">'+[1,2,3,4].map((i)=>'<input aria-label="Code digit '+i+'" inputmode="numeric" pattern="[0-9]*" maxlength="1" autocomplete="'+(i===1?"one-time-code":"off")+'">').join("")+'</div>'+
+   '<button class="primary" id="open" type="button">Open scorecard</button><div class="msg err" id="gmsg" role="alert">'+esc(msg||"")+'</div>'+
+   '<p class="why">Why a code: whatever is graded here goes straight<br>into Winston\'s rules, so the page is not open to anyone.</p></div>';
+  const ins=[...document.querySelectorAll("#digits input")];
+  ins[0].focus();
+  ins.forEach((el,i)=>{
+    el.addEventListener("input",()=>{el.value=el.value.replace(/\D/g,"").slice(-1);if(el.value&&ins[i+1])ins[i+1].focus();if(ins.every((x)=>x.value))submit()});
+    el.addEventListener("keydown",(e)=>{if(e.key==="Backspace"&&!el.value&&ins[i-1]){ins[i-1].focus()}if(e.key==="Enter")submit()});
+    el.addEventListener("paste",(e)=>{const t=((e.clipboardData||window.clipboardData).getData("text")||"").replace(/\D/g,"").slice(0,4);if(!t)return;e.preventDefault();t.split("").forEach((c,k)=>{ins[k].value=c});(ins[Math.min(t.length,3)]).focus();if(t.length===4)submit()});
   });
-  if(!items.length){msg.textContent="Tap a button or write a note first.";return;}
-  btn.disabled=true; msg.textContent="Saving…";
+  document.getElementById("open").addEventListener("click",submit);
+  let busy=false;
+  async function submit(){
+    if(busy)return;const code=ins.map((x)=>x.value).join("");
+    const m=document.getElementById("gmsg");
+    if(code.length!==4){m.textContent="Enter all 4 digits.";return}
+    busy=true;m.textContent="";document.getElementById("open").disabled=true;
+    try{
+      const r=await fetch(API+"coach_unlock",{method:"POST",headers:{apikey:O.anon,authorization:"Bearer "+O.anon,"content-type":"application/json"},body:JSON.stringify({code})});
+      const j=await r.json().catch(()=>({}));
+      if(r.ok&&j.ok&&j.token){LS.set(TOKEN_KEY,j.token);S.mode="token";load();return}
+      m.textContent=j.error||"That didn't work. Try again.";
+      ins.forEach((x)=>{x.value=""});ins[0].focus();
+    }catch(e){m.textContent="Could not reach Otto. Check your connection and try again."}
+    busy=false;document.getElementById("open").disabled=false;
+  }
+}
+
+/* ---------- the pieces of the main screen ---------- */
+function head(){
+  const c=S.card||{},past=S.current!==S.latest;
+  return '<div class="head"><div class="url">vinespaces.github.io/otto-trader/coach</div><h1>Winston\'s scorecard</h1><div class="sub">Week of '+esc(dl(c.day))+(past?' (an earlier week)':' · for Thursday\'s call')+'</div>'+
+    (past?'<button class="link" id="toLatest" type="button" style="align-self:flex-start;margin-top:4px">‹ Back to this week</button>':'')+'</div>';
+}
+function progress(){
+  const all=items(),n=all.filter(answered).length,left=all.length-n,mins=Math.max(1,Math.ceil(left*.6));
+  return '<div class="prog"><div class="t"><b>'+n+' of '+all.length+' done</b>'+(left?'<span>about '+mins+' minute'+(mins===1?'':'s')+' left</span>':'')+'</div><div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="'+all.length+'" aria-valuenow="'+n+'"><i style="width:'+(all.length?Math.round(n/all.length*100):0)+'%"></i></div></div>';
+}
+function doneList(title){
+  const rows=items().filter(answered);if(!rows.length)return"";
+  return '<div class="list"><div class="eyebrow">'+title+'</div>'+rows.map((it)=>'<button class="done-row" type="button" data-edit="'+esc(it.key)+'"><span>'+label(it)+'</span>'+verdict(it)+'</button>').join("")+'</div>';
+}
+function todoList(skipKey){
+  const rows=items().filter((it)=>!answered(it)&&it.key!==skipKey);if(!rows.length)return"";
+  const tag={trade:"Trade",skip:"Skip",question:"Question"};
+  return '<div class="list"><div class="eyebrow">Still to go · '+rows.length+'</div>'+rows.map((it)=>'<button class="todo-row" type="button" data-edit="'+esc(it.key)+'"><span>'+label(it)+'</span><span>'+tag[it.kind]+'</span></button>').join("")+'</div>';
+}
+function nowCard(it,editing){
+  const x=it.x,all=items(),idx=all.findIndex((y)=>y.key===it.key)+1,d=S.draft;
+  let top='<div class="top"><span class="k">'+(editing?'Changing':'Now')+' · '+idx+' of '+all.length+'</span><span class="d">'+esc(it.kind==="question"?"This week's question":dl(x.day))+'</span></div>',body="";
+  if(it.kind==="trade"){
+    const tm=String(x.times||"").split("→").map((s)=>s.trim());
+    body='<div class="nm">'+esc(x.name)+'</div><div class="pill '+(x.real!==null?"real":"")+'">'+(x.real!==null?"Real money · 1 contract":esc(x.paper_why))+'</div>'+
+      '<div class="facts"><span>Why</span><span>'+esc(x.why)+'</span><span>Time</span><span>In '+esc(t12(tm[0]))+' · out '+esc(t12(tm[1]))+'</span>'+
+      '<span>Option price</span><span>'+f2(x.opt&&x.opt[0])+' → '+f2(x.opt&&x.opt[1])+'</span><span>Stock price</span><span>'+f2(x.under&&x.under[0])+' → '+f2(x.under&&x.under[1])+'</span>'+
+      '<span>Exit</span><span>'+esc(x.exit)+'</span>'+
+      (x.real!==null?'<span>Result</span><span><b>'+esc(usdW(x.real))+' (real)</b></span><span>Paper</span><span>'+esc(usdW(x.paper))+' ('+(+x.qty||1)+' contract'+((+x.qty||1)===1?'':'s')+')</span>':'<span>Result</span><span><b>'+esc(usdW(x.paper))+' (paper)</b></span>')+'</div>';
+  }else if(it.kind==="skip"){
+    body='<div class="nm">'+esc(x.name)+'</div><div class="pill">Skipped · '+(x.est>0?"would have made money":"would have lost money")+' (his estimate)</div>'+
+      '<div class="facts"><span>Why skipped</span><span>'+esc(x.why)+'</span><span>What happened</span><span>'+esc(x.what)+'</span><span>Estimate</span><span><b>'+esc(usdW(x.est))+'</b></span></div>';
+  }else body='<div class="q-text">'+esc(x.text)+'</div>';
+  const pair=it.kind==="trade"?["good","wrong"]:it.kind==="skip"?["right_skip","should_take"]:null;
+  const buttons=pair?'<div class="pair">'+pair.map((g)=>'<button class="g '+GL[g][1]+(d.grade===g?" on":"")+'" type="button" data-g="'+g+'" aria-pressed="'+(d.grade===g)+'">'+GL[g][0]+'</button>').join("")+'</div>':"";
+  const ph=it.kind==="trade"?"What would you have done? (optional)":it.kind==="skip"?"What should the rule be? (optional)":"Your answer";
+  return '<div class="now">'+top+body+buttons+'<label class="f">'+esc(ph)+'<textarea id="note" rows="2" placeholder="Type or use the mic…">'+esc(d.note)+'</textarea></label>'+
+    '<div class="msg err" id="msg" role="alert">'+esc(S.msg)+'</div>'+
+    '<div class="act">'+(editing?'<button class="link" id="back" type="button">Cancel</button>':(it.kind==="question"?'<button class="link" id="skip" type="button">Skip this question</button>':'<button class="link" id="skip" type="button">Skip this one</button>'))+
+    '<button class="primary" id="next" type="button"'+(S.busy?" disabled":"")+'>'+(editing?"Save":"Next")+'</button></div></div>';
+}
+function extraCard(){
+  const n=S.L.x;
+  return '<div class="now"><div class="top"><span class="k">Anything else</span></div><div class="q-text">'+EDIT_Q+'?</div><label class="f">Your note<textarea id="note" rows="3" placeholder="Type or use the mic…">'+esc(n?n.note:"")+'</textarea></label>'+
+    '<div class="msg err" id="msg" role="alert">'+esc(S.msg)+'</div><div class="act"><button class="link" id="back" type="button">Cancel</button><button class="primary" id="next" type="button"'+(S.busy?" disabled":"")+'>Save</button></div></div>';
+}
+function footer(){
+  const who=author()==="ifoma";
+  return '<div class="note">Saved as you go. You can stop and come back.<br>Same link every week.</div>'+
+    (S.mode==="token"?'<div class="note"><button class="link" id="who" type="button">'+(who?"Typing for the coach (Ifoma). Switch back":"Ifoma typing for the coach?")+'</button></div>':'');
+}
+
+/* ---------- render ---------- */
+function render(){
+  const all=items(),open=nextOpen(),done=!open,ed=S.editing;
+  let html=head();
+  if(ed==="x"){html+=extraCard()}
+  else if(ed){const it=all.find((y)=>y.key===ed);html+=progress()+(it?nowCard(it,true):"")+doneList("Done · tap to change")+todoList(ed)}
+  else if(!done){html+=progress()+doneList("Done · tap to change")+nowCard(open,false)+todoList(open.key)+footer()+
+    (all.some(answered)?'<div class="note"><button class="link" id="finish" type="button">I\'m done for now. Tell Ifoma.</button><div class="msg" id="fmsg" role="status">'+esc(S.finishMsg)+'</div></div>':'')}
+  else{
+    const nx=S.next?dl(S.next):"";
+    html+='<div class="alldone"><div class="big">All done. Thank you.</div><div class="s">'+all.filter(answered).length+' of '+all.length+' answered. Ifoma has been told,<br>and Winston has your grades.</div>'+(nx?'<div class="n">Next scorecard: <b>'+esc(nx)+'</b>, same link.</div>':'')+'</div>'+
+      doneList("Your answers · tap one to change it");
+    if(S.mode==="token"&&S.weeks.length>1)html+='<div class="list"><div class="eyebrow">Past weeks</div>'+S.weeks.filter((w)=>w.id!==S.current).map((w)=>'<button class="week-row" type="button" data-week="'+w.id+'"><span>Week of '+esc(dl(w.day))+' · '+w.answered+' of '+w.total+'</span><span>Open ›</span></button>').join("")+'</div>';
+    html+='<div class="note">Anything else for Winston? <button class="link" id="extra" type="button">Add a note</button></div>'+footer();
+  }
+  if(S.mode==="token"&&!ed&&!done&&S.weeks.length>1)html+='<div class="list"><div class="eyebrow">Past weeks</div>'+S.weeks.filter((w)=>w.id!==S.current).map((w)=>'<button class="week-row" type="button" data-week="'+w.id+'"><span>Week of '+esc(dl(w.day))+' · '+w.answered+' of '+w.total+'</span><span>Open ›</span></button>').join("")+'</div>';
+  app.innerHTML=html;
+  bind();
+}
+function bind(){
+  const q=(s)=>app.querySelector(s);
+  app.querySelectorAll("[data-edit]").forEach((b)=>b.addEventListener("click",()=>{const it=items().find((y)=>y.key===b.dataset.edit);S.editing=b.dataset.edit;S.draft=draftFor(it);S.msg="";render();window.scrollTo(0,0)}));
+  app.querySelectorAll("[data-week]").forEach((b)=>b.addEventListener("click",()=>{S.current=null;load(b.dataset.week);window.scrollTo(0,0)}));
+  app.querySelectorAll(".g").forEach((b)=>b.addEventListener("click",()=>{const note=q("#note");if(note)S.draft.note=note.value;S.draft.grade=S.draft.grade===b.dataset.g?null:b.dataset.g;S.msg="";render()}));
+  const note=q("#note");if(note)note.addEventListener("input",()=>{S.draft.note=note.value});
+  const tl=q("#toLatest");if(tl)tl.addEventListener("click",()=>{load(S.latest)});
+  const bk=q("#back");if(bk)bk.addEventListener("click",()=>{S.editing=null;S.draft=draftFor(nextOpen());S.msg="";render()});
+  const nx=q("#next");if(nx)nx.addEventListener("click",()=>save(false));
+  const sk=q("#skip");if(sk)sk.addEventListener("click",()=>save(true));
+  const fin=q("#finish");if(fin)fin.addEventListener("click",finish);
+  const ex=q("#extra");if(ex)ex.addEventListener("click",()=>{S.editing="x";S.msg="";render()});
+  const who=q("#who");if(who)who.addEventListener("click",()=>{SS.set("ottoCoachAuthor",author()==="ifoma"?"coach":"ifoma");render()});
+}
+function curItem(){return S.editing&&S.editing!=="x"?items().find((y)=>y.key===S.editing):nextOpen()}
+
+/* ---------- saving: one item at a time, as he goes ---------- */
+async function post(body){
+  const b=Object.assign({},body);if(KEY)b.k=KEY;else if(S.current&&S.current!==S.latest)b.card=S.current;
+  const r=await fetch(API+"coach",{method:"POST",headers:headers(),body:JSON.stringify(b)}),j=await r.json().catch(()=>({}));
+  if(r.status===401&&j.need_code){LS.del(TOKEN_KEY);gate("Enter the code again.");return null}
+  if(!r.ok||!j.ok)throw new Error(j.error||"Not saved. Try again.");
+  return j;
+}
+async function save(skip){
+  if(S.busy)return;
+  const key=S.editing==="x"?"x":(curItem()||{}).key;if(!key)return;
+  const noteEl=app.querySelector("#note"),note=noteEl?noteEl.value.trim():S.draft.note.trim(),grade=skip?"skip":S.draft.grade;
+  if(!skip&&!grade&&!note){S.msg=key==="x"?"Write a note first.":"Tap a button or write a note, or skip this one.";render();return}
+  S.busy=true;S.msg="";
   try{
-    const r=await fetch(API,{method:"POST",headers:H,body:JSON.stringify({k:K,items})}); const j=await r.json().catch(()=>({}));
-    if(!r.ok||!j.ok){msg.innerHTML=`<span class="neg">${esc(j.error||"Not saved — try again.")}</span>`;btn.disabled=false;return;}
-    msg.innerHTML=`<span class="pos">Saved ✓ ${j.saved} item${j.saved===1?"":"s"}. Thank you!</span>`;
-    setTimeout(load,1200);
-  }catch(e){msg.innerHTML=`<span class="neg">Not saved — check your connection and try again.</span>`;btn.disabled=false;}
+    const j=await post({items:[{item:key,grade:grade||null,note:skip?"":note,author:author()}]});
+    if(!j){S.busy=false;return}
+    S.L[key]={item:key,grade:grade||null,note:skip?"":note,author:author(),created_at:new Date().toISOString()};
+    if(skip&&false){}
+    S.busy=false;S.editing=null;S.draft=draftFor(nextOpen());render();window.scrollTo(0,0);
+  }catch(e){S.busy=false;S.msg=String(e.message||"Not saved. Try again.");render()}
+}
+async function finish(){
+  if(S.busy)return;S.busy=true;
+  try{const j=await post({items:[],finish:true});S.busy=false;if(j){S.finishMsg="Ifoma has been told. You can come back any time.";render()}}
+  catch(e){S.busy=false;S.finishMsg=String(e.message||"Not sent. Try again.");render()}
 }
 load();
 })();

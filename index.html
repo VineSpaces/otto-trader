@@ -1086,6 +1086,15 @@ svg.nc-svg{width:100%;height:auto;display:block}
 .lc-cancel{background:transparent;color:var(--ink-2);border:1px solid var(--rule)}.lc-go{background:var(--down);color:#fff;border:1px solid var(--down);position:relative;overflow:hidden}.lc-go i{position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(0,0,0,.35)}.lc-go span{position:relative}
 .win43-stat4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}.win43-stat4 div{background:#0E1117;border:1px solid var(--rule);border-radius:10px;padding:8px;text-align:center}.win43-stat4 .n{font:700 14px var(--mono);white-space:nowrap}.win43-stat4 .l{font-size:10.5px;color:var(--ink-3)}
 .win43-popbody{font-size:13.5px}.win43-popbody .dk-cardx{margin-bottom:12px}
+/* v5.9.18: Coach grades (blue = agrees, orange = disagrees, always with words and a mark: the coach is color deficient) */
+.cg-top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}.cg-url{padding:10px 14px;border-radius:10px;border:1px solid var(--rule);background:#14171d;font-size:13.5px;overflow-wrap:anywhere}
+.cg-top .dk-btn{min-height:44px}.cg-code{padding:10px 14px;border-radius:10px;border:1px solid var(--gold,#e0b85a);font:700 18px var(--mono);letter-spacing:.2em}.cg-codenote{font-size:12px;color:var(--ink-3);flex-basis:100%}
+.cg-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:14px}.cg-tile{padding:12px 14px;border-radius:12px;border:1px solid var(--rule);background:#14171d}.cg-tile .k{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}.cg-tile .v{font-size:18px;font-weight:700;margin:3px 0}.cg-tile .s{font-size:12px;color:var(--ink-3)}
+.cg-main{display:grid;grid-template-columns:210px minmax(0,1fr);gap:14px}.cg-weeks{display:flex;flex-direction:column;gap:8px}.cg-weeks h4,.cg-tbl h4{margin:0;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);font-weight:600}
+.cg-wk{display:flex;flex-direction:column;gap:2px;padding:10px 12px;border-radius:10px;border:1px solid var(--rule);background:transparent;color:inherit;text-align:left;cursor:pointer;font:inherit;font-size:13.5px}.cg-wk.on{border-color:var(--gold,#e0b85a);background:#14171d}.cg-wk span{font-size:12px;color:var(--ink-3)}.cg-weeks .cg-fine{font-size:12px;color:var(--ink-3);line-height:1.5}
+.cg-tbl{border-radius:12px;border:1px solid var(--rule);background:#14171d;padding:2px 14px}.cg-row{display:grid;grid-template-columns:minmax(0,1.5fr) 140px minmax(0,1.2fr);gap:12px;padding:10px 0;border-top:1px solid var(--rule);font-size:13.5px;align-items:start}.cg-row.h{border-top:0;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-3)}
+.cg-row .a{font-weight:600}.cg-row .a.good{color:#8fc0ff}.cg-row .a.bad{color:#f5b041}.cg-row .a.none{color:var(--ink-3);font-weight:400}.cg-row .n{color:var(--ink-2);overflow-wrap:anywhere;white-space:pre-wrap}.cg-row .n i{font-style:normal;color:var(--ink-3);font-size:11.5px}.cg-empty{padding:14px 0;color:var(--ink-3)}
+@media (max-width:760px){.cg-main{grid-template-columns:1fr}.cg-weeks{flex-direction:row;flex-wrap:wrap}.cg-row{grid-template-columns:1fr}.cg-row.h{display:none}}
 .v4pop .bd .win43-stat4 .up,.win43 .n.up{color:var(--up)}.v4pop .bd .n.dn{color:var(--dn)}
 @media (max-width:1180px){.win43-strip{grid-template-columns:1fr 1fr}.win43-main{grid-template-columns:1fr}.win43-tl{grid-template-columns:repeat(4,1fr)}}
 @media (max-width:640px){.win43-strip{grid-template-columns:1fr}.win43-road{grid-template-columns:repeat(3,minmax(0,1fr))}.win43-ring .bal b{font-size:26px}}
@@ -2776,7 +2785,7 @@ $("#rCopy").addEventListener("click",async()=>{try{await navigator.clipboard.wri
      major  the app works differently enough that Josh would notice
      minor  a new feature or tab
      patch  fixes, copy, corpus wiring */
-const BUILD="5.9.13";
+const BUILD="5.9.18";
 // v5.7.1 (9 Nov): the brain has three settings — label + the next one in the cycle. Server: winApi("config_set",{model}) accepts opus | sonnet55 | sonnet.
 const WIN_BRAIN={opus:"Opus 5.5",sonnet55:"Sonnet 5.5",sonnet:"Sonnet 4.6"},WIN_BRAIN_NEXT={opus:"sonnet55",sonnet55:"sonnet",sonnet:"opus"};
 function winBrainLabel(m){return WIN_BRAIN[m]||WIN_BRAIN.opus}
@@ -4445,7 +4454,7 @@ function sbList(m,d){
   return html;
 }
 function sbDraw(keep){
-  const pg=$("#dkPage"),m=sbModel(),r=sbRange(m),sy=pg.scrollTop;
+  const pg=$("#dkPage"),m=sbModel(),r=sbRange(m),sy=pg.scrollTop,oldStrip=pg.querySelector(".sb-strip"),sx=oldStrip?oldStrip.scrollLeft:0;   // v5.9.18: remember where the date strip was scrolled
   if(!m.keys.length){pg.innerHTML=`<div class="dkp">${dkLoading("No trades recorded yet.")}</div>`;return}
   const J=sbStats(sbGather(m,r.ks,"J")),W=sbStats(sbGather(m,r.ks,"W")),lab=sbLabel(m,r);
   const scoring=r.ks.reduce((s,d)=>s+m.days[d].J.filter(x=>x.usd==null).length,0),wopen=r.ks.reduce((s,d)=>s+m.days[d].W.filter(x=>x.open).length,0);
@@ -4482,6 +4491,9 @@ function sbDraw(keep){
     <div class="sb-card"><h3>More detail</h3><div class="sb-note" style="margin:0 0 8px">The older pages are one click away (and still in the bar at the top):</div>
       <div class="sb-tabs">${[["score","Score detail: hit rate, by source and setup, proof run"],["review","Weekly review"],["perf","Results: weekly P&L and big-loss days"],["coach","Coaches Corner: every coach post scored"]].map(([k,l])=>`<button data-go-old="${k}">${esc(l)}</button>`).join("")}</div></div></div>`;
   pg.scrollTop=keep?sy:0;
+  {const st=pg.querySelector(".sb-strip");if(st){   // v5.9.18: the strip is rebuilt on every draw and used to jump back to the first tile; keep its place, or centre the chosen day (sideways only, the page never moves)
+    if(keep&&oldStrip)st.scrollLeft=sx;
+    const on=st.querySelector(".sb-dchip.on");if(on){const a=st.getBoundingClientRect(),b=on.getBoundingClientRect();if(!keep||b.left<a.left||b.right>a.right)st.scrollLeft+=(b.left+b.width/2)-(a.left+a.width/2)}}}
   const go=d=>{SB.day=d;sbDraw(true)};
   pg.querySelectorAll("[data-d]").forEach(el=>el.addEventListener("click",()=>{if(el.classList.contains("sb-dayrow")){SB.range="day";SB.day=el.dataset.d;sbDraw(false)}else go(el.dataset.d)}));
   const pv=$("#sbPrev"),nx=$("#sbNext");if(pv)pv.onclick=()=>{if(prev)go(prev)};if(nx)nx.onclick=()=>{if(next)go(next)};
@@ -4629,7 +4641,7 @@ function winHead(j){
   const st=!c.enabled?`<span class="dk-tag bad">PAUSED</span>`:lk?`<span class="dk-tag bad">LOCKED — ${esc(lk.why)}</span>`:`<span class="dk-tag ok">ON</span>`;
   return `<div class="dkp-head win43-head"><h2>Winston</h2><a class="win43-how" data-wpop="how">how he works ↗</a><span class="dk-tag">PAPER · own $${(+c.paper_balance||4000).toLocaleString()}</span>${st}<span class="win-mode ${data?"data":""}">${data?"DATA MODE":"STRICT"} · ${+c.max_open||1} position${(+c.max_open||1)===1?"":"s"}</span><span class="mut" style="font-size:12px">${esc(mk||"—")}</span>
     <span style="flex:1"></span>
-    <button class="dk-btn go" data-wpop="report">Today report</button><button class="dk-btn sec" data-wpop="score">Scorecard</button><button class="dk-btn sec" data-wpop="rules">${data?"Switch to strict":"Switch to data"} · rules</button><button class="dk-btn sec" id="winPause">${c.enabled?"Pause":"Resume"}</button><button class="dk-btn sec" id="winBrainHdr" data-model="${WIN_BRAIN_NEXT[c.model]||"sonnet55"}" title="Winston's reasoning model. Tap to switch to ${winBrainLabel(WIN_BRAIN_NEXT[c.model]||"sonnet55")} — takes effect from his next look.">🧠 Brain · ${winBrainLabel(c.model)}</button>${(mk==="pre"||winPrepActive(j))?`<button class="dk-btn ${winPrepActive(j)?"go":"sec"}" id="winPrep" title="Before the open Winston waits. This switch wakes him early: he reads the coach's posts, thinks and plans. No orders — his normal trading times don't change. Today only.">${winPrepActive(j)?"● Prep ON — tap to stop":"Turn Winston on early"}</button>`:""}</div>`;
+    <button class="dk-btn go" data-wpop="report">Today report</button><button class="dk-btn sec" data-wpop="score">Scorecard</button><button class="dk-btn sec" data-wpop="coachgrades">Coach grades</button><button class="dk-btn sec" data-wpop="rules">${data?"Switch to strict":"Switch to data"} · rules</button><button class="dk-btn sec" id="winPause">${c.enabled?"Pause":"Resume"}</button><button class="dk-btn sec" id="winBrainHdr" data-model="${WIN_BRAIN_NEXT[c.model]||"sonnet55"}" title="Winston's reasoning model. Tap to switch to ${winBrainLabel(WIN_BRAIN_NEXT[c.model]||"sonnet55")} — takes effect from his next look.">🧠 Brain · ${winBrainLabel(c.model)}</button>${(mk==="pre"||winPrepActive(j))?`<button class="dk-btn ${winPrepActive(j)?"go":"sec"}" id="winPrep" title="Before the open Winston waits. This switch wakes him early: he reads the coach's posts, thinks and plans. No orders — his normal trading times don't change. Today only.">${winPrepActive(j)?"● Prep ON — tap to stop":"Turn Winston on early"}</button>`:""}</div>`;
 }
 function winPrepActive(j){const c=(j&&j.config)||{};return c.prep_on===true&&!!c.prep_day&&!!(j&&j.clock)&&c.prep_day===j.clock.day}
 async function winPrepSet(on){
@@ -4835,8 +4847,40 @@ function winTradeCard(j,id){
       ${o?"":`<h4>What happened</h4>In at ${esc((+t.entry_under).toFixed(2))} → out at ${esc((+t.exit_under).toFixed(2))} · ${esc(WIN_WHY[t.exit_reason]||t.exit_reason||"")}${ex.mfe_under!=null?` · best for him ${(+ex.mfe_under>=0?"+":"")+(+ex.mfe_under).toFixed(2)}, worst ${(+ex.mae_under).toFixed(2)} on the stock`:""}${ex.bars!=null?` · ${esc(ex.bars)} bars`:""}`}</div>
     <div>${chart}<div class="win43-stat4"><div><div class="n">$${(+t.entry_ask||0).toFixed(2)}</div><div class="l">paid (ask)</div></div><div><div class="n">${o?"open":"$"+(+t.exit_bid||0).toFixed(2)}</div><div class="l">sold (bid)</div></div><div><div class="n ${wn?"up":ls?"dn":""}">${o?"—":winR(t.r_multiple)}</div><div class="l">R</div></div><div><div class="n ${wn?"up":ls?"dn":""}">${o?"—":wm(+t.pnl_realistic)}</div><div class="l">real fills</div></div></div></div></div>`;
 }
+/* v5.9.18: Coach grades: what the coach said about Winston's trades, skips and questions, from the one-link scorecard (the `coach_grades` route; signed-in desk only). */
+const CG_GRADE={good:["✓ Good trade","good"],wrong:["✕ Wrong trade","bad"],right_skip:["✓ Right to skip","good"],should_take:["✕ Should've taken","bad"],skip:["Skipped","none"]};
+const CG_DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"],CG_MON=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const cgDay=iso=>{const d=new Date(String(iso||"")+"T12:00:00Z");return isNaN(d)?"":CG_DOW[d.getUTCDay()]+" "+d.getUTCDate()+" "+CG_MON[d.getUTCMonth()]};
+const cgShort=iso=>{const d=new Date(String(iso||"")+"T12:00:00Z");return isNaN(d)?"":d.getUTCDate()+" "+CG_MON[d.getUTCMonth()]};
+function cgStatus(c){if(!c)return"No scorecard yet";if(c.done)return`Done · ${c.answered} of ${c.total}`;if(c.answered===0)return"Not answered";return`${c.partial?"Partly answered":"In progress"} · ${c.answered} of ${c.total}`}
+function winCoachGradesBody(g){
+  const c=g.card,v=g.verdicts||{agree:0,disagree:0,skipped:0,questions:0};
+  const rows=(g.rows||[]).map(r=>{
+    const left=r.kind==="trade"?`${r.name} · ${cgShort(r.day)}${r.result?" · "+r.result:""}`:r.kind==="skip"?`${r.name} · ${String(r.result).replace(/^skipped/,"skipped "+cgShort(r.day))}`:r.name;
+    const gr=r.grade&&CG_GRADE[r.grade],has=gr||(r.kind==="question"&&r.note)||(r.kind==="extra"&&r.note);
+    const verdict=gr?`<span class="a ${gr[1]}">${esc(gr[0])}</span>`:r.kind==="question"&&r.note?`<span class="a">Answered</span>`:r.kind==="extra"&&r.note?`<span class="a">Note</span>`:`<span class="a none">Not answered</span>`;
+    return `<div class="cg-row"><span>${esc(left)}</span>${verdict}<span class="n">${r.note?esc(r.note):`<i>${has?"":"—"}</i>`}${r.author==="ifoma"&&r.note?` <i>(typed by Ifoma)</i>`:""}</span></div>`}).join("");
+  const wk=(g.weeks||[]).map(w=>`<button class="cg-wk ${w.id===g.current?"on":""}" data-wpop="coachgrades" data-wid="${esc(String(w.id))}"><b>${esc(cgDay(w.day))}</b><span>${esc(w.done?`Done · ${w.answered} of ${w.total}`:w.answered?`${w.answered} of ${w.total}`:"Not answered")}</span></button>`).join("");
+  return `<div class="win43-popbody"><div class="cg-top"><div class="cg-url">${esc(String(g.link||"").replace(/^https?:\/\//,""))}</div>
+    <button class="dk-btn go" id="cgCopy">Copy link</button><button class="dk-btn sec" id="cgCode">Show his code</button>
+    <div class="cg-codenote" id="cgNote">Send him this link once. It stays the same every week and he needs his 4-digit code the first time on each phone.</div></div>
+    <div class="cg-tiles"><div class="cg-tile"><div class="k">This week</div><div class="v">${esc(cgStatus(c))}</div><div class="s">${c&&c.finished?"He finished. You were sent a phone alert.":"You get a phone alert the moment he finishes"}</div></div>
+      <div class="cg-tile"><div class="k">His verdicts</div><div class="v">${v.agree} agree · ${v.disagree} disagree</div><div class="s">Plus ${v.questions} question${v.questions===1?"":"s"} answered${v.skipped?` · ${v.skipped} skipped`:""}</div></div>
+      <div class="cg-tile"><div class="k">Next scorecard</div><div class="v">${esc(cgDay(g.next))}, 4:20 PM</div><div class="s">Refreshes by itself on the same link</div></div></div>
+    <div class="cg-main"><div class="cg-weeks"><h4>Weeks</h4>${wk||'<div class="cg-fine">The first scorecard is made on Wednesday at 4:20 PM.</div>'}<div class="cg-fine">Every week stays here. Nothing is thrown away after 14 days.</div></div>
+      <div class="cg-tbl"><div class="cg-row h"><span>Trade or skip</span><span>Coach says</span><span>His note</span></div>${rows||'<div class="cg-empty">Nothing to show yet.</div>'}</div></div></div>`;
+}
+async function winCoachGrades(arg){
+  let g;try{g=await winApi("coach_grades"+(arg?"&card="+encodeURIComponent(arg):""))}catch(e){return toast("Could not open Coach grades: "+e.message)}
+  v4Open(v4Ph(null,"Coach grades","what the coach said about Winston's trades, skips and questions"),winCoachGradesBody(g),o=>{
+    const cp=o.querySelector("#cgCopy");if(cp)cp.onclick=async()=>{try{await navigator.clipboard.writeText(g.link);toast("Link copied")}catch(e){toast("Could not copy. Select the link and copy it.")}};
+    const cb=o.querySelector("#cgCode");if(cb)cb.onclick=()=>{const n=o.querySelector("#cgNote");cb.outerHTML=`<div class="cg-code" aria-label="His code">${esc(g.code)}</div>`;if(n)n.textContent=`${g.phones?g.phones+" phone"+(g.phones===1?"":"s")+" set up.":"No phone has used it yet."}${g.locked?" Locked for an hour after too many wrong tries.":""} Tell him this code once.`};
+    o.querySelectorAll("[data-wpop]").forEach(b=>b.onclick=e=>{e.stopPropagation();winCoachGrades(b.dataset.wid)});
+  });
+}
 async function winPop(kind,arg){
   const j=WIN.j;if(!j)return;
+  if(kind==="coachgrades")return winCoachGrades(arg);
   if(kind==="how")return v4Open(v4Ph(null,"How Winston works","paper only · the one page for the coach"),winHow(j));
   if(kind==="trade"){const t=(j.trades||[]).find(x=>String(x.id)===String(arg));if(!t)return;
     return v4Open(v4Ph(null,`${t.label||t.ticker}`,`${t.day} · ${winET(t.opened_at)}${t.status==="open"?" · open":" → "+winET(t.closed_at)} · ${+t.pnl_realistic>0?"WIN":+t.pnl_realistic<0?"LOSS":"—"} ${t.status==="open"?"":wm(+t.pnl_realistic)}`),winTradeCard(j,arg))}

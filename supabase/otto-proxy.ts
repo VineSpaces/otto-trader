@@ -6069,6 +6069,7 @@ const PUSH_KINDS: Record<string, { label: string; on: boolean; always?: boolean 
   brk:         { label: "Something broke (Activity log)", on: true, always: true },   // v3.26
   lock:        { label: "Kill switch locked new cards", on: true },                     // v3.26
   homework:    { label: "📓 Homework not handed in (8:30 PM / 8:00 AM)", on: true },      // v3.45
+  coach:       { label: "The coach finished Winston's scorecard", on: true, always: true },   // v5.9.18
 };
 const PUSH_SUB_URL = "https://proagentmax.github.io/otto-trader/";
 
@@ -8836,6 +8837,15 @@ Deno.serve(async (req) => {
     if (req.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
     const g = await winstonLive(await req.json().catch(() => ({})));
     return json(g.out, g.status);
+  }
+  if (fn0 === "coach_notify") {     // v5.9.18: Winston asks Otto for ONE phone alert (the coach finished the scorecard / someone is guessing his code). Cron secret only; the kind is fixed; a title, a body and an in-app link, nothing else. No Winston table is read here (G4).
+    if (!cronAllowed(req)) return json({ ok: false, error: "bad cron secret" }, 401);
+    if (req.method !== "POST") return json({ ok: false, error: "POST only" }, 405);
+    const bj: any = await req.json().catch(() => ({}));
+    const title = String(bj?.title || "").slice(0, 120), body = String(bj?.body || "").slice(0, 300), url = /^\.\/#[a-z]{2,20}$/.test(String(bj?.url || "")) ? String(bj.url) : "./#desk";
+    if (!title) return json({ ok: false, error: "no title" }, 400);
+    await notify("coach", title, body, url);
+    return json({ ok: true });
   }
   if (fn0 === "cron_charts") {      // v3.25: every 10 min; works only in the night (8:30–10 PM) and 8:45 AM windows
     if (!cronAllowed(req)) return json({ ok: false, error: "bad cron secret" }, 401);

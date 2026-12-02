@@ -102,17 +102,17 @@ Deno.test("K4: coach_make freezes a card with a random 48-hex key, a 14-day life
   seed();
   DB.winston_settings = [{ key: "coach_questions", value: ["Did you say Micron 712?", "  "] }];
   const r = await X.coachMake();
-  assert(r.ok && /^https:\/\/vinespaces\.github\.io\/otto-trader\/coach\.html#k=[0-9a-f]{48}$/.test(r.link), "link " + r.link);
+  assert(r.ok && r.link === "https://vinespaces.github.io/otto-trader/coach" && /^https:\/\/vinespaces\.github\.io\/otto-trader\/coach#k=[0-9a-f]{48}$/.test(r.key_link), "link " + r.link + " / " + r.key_link);
   const c = DB.winston_coach_cards[0];
   assert(c.snapshot.trades.length === 10 && c.snapshot.skips.map((s: any) => s.id).join(",") === "24,30,39", "10 trades + 3 skips (14 days back = from 18 Nov)");
   assert(c.snapshot.questions.length === 1 && c.snapshot.questions[0].key === "q:0", "blank questions dropped");
   assert(Date.parse(c.expires_at) - Date.parse("2026-12-02T21:20:00Z") === 14 * 86400000, "14 days");
   const r2 = await X.coachMake(["Other question"]);
-  assert(r2.link !== r.link && DB.winston_coach_cards[1].snapshot.questions[0].text === "Other question", "new key each time; passed questions win");
+  assert(r2.key_link !== r.key_link && DB.winston_coach_cards[1].snapshot.questions[0].text === "Other question", "new key each time; passed questions win");
 });
 
 Deno.test("K5: reading a card needs the exact key; an expired card says so; notes come back", async () => {
-  seed(); const { link } = await X.coachMake(["Q?"]); const k = link.split("#k=")[1];
+  seed(); const { key_link } = await X.coachMake(["Q?"]); const k = key_link.split("#k=")[1];
   assert((await X.coachRead("")).status === 404 && (await X.coachRead("abc")).status === 404 && (await X.coachRead("0".repeat(48))).status === 404, "bad keys");
   const ok = await X.coachRead(k);
   assert(ok.status === 200 && ok.body.card.trades.length === 10 && ok.body.card.summary.real_total === 319 && Array.isArray(ok.body.notes), "good key");
@@ -122,7 +122,7 @@ Deno.test("K5: reading a card needs the exact key; an expired card says so; note
 });
 
 Deno.test("K6: saving grades: only the card's own items, only the four grades, labels from the card (never the page), caps on size", async () => {
-  seed(); const { link } = await X.coachMake(["Did you say Micron 712?"]); const k = link.split("#k=")[1];
+  seed(); const { key_link } = await X.coachMake(["Did you say Micron 712?"]); const k = key_link.split("#k=")[1];
   assert((await X.coachSave(k, [{ item: "t:999", grade: "good" }])).status === 400, "unknown item");
   assert((await X.coachSave(k, [{ item: "t:77", grade: "great" }])).status === 400, "bad grade");
   assert((await X.coachSave(k, [{ item: "t:77" }])).status === 400, "empty = nothing to save");
@@ -144,7 +144,7 @@ Deno.test("K6: saving grades: only the card's own items, only the four grades, l
 });
 
 Deno.test("K7: the grades reach the brain FIRST, newest grade per item wins, the money limits stay Ifoma's, and a failed read never blanks the brain", async () => {
-  seed(); const { link } = await X.coachMake(); const k = link.split("#k=")[1];
+  seed(); const { key_link } = await X.coachMake(); const k = key_link.split("#k=")[1];
   DB.brain_versions = [{ version: 13, payload: [{ call: { date: "2026-11-25" }, rules: [{ id: "PB-1125-01", rule: "One trade a day." }] }] }];
   await X.coachSave(k, [{ item: "t:77", grade: "good", note: "first thought" }]);
   await X.coachSave(k, [{ item: "t:77", grade: "wrong", note: "Too early. Wait for the retest." }]);
@@ -162,11 +162,11 @@ Deno.test("K7: the grades reach the brain FIRST, newest grade per item wins, the
 });
 
 Deno.test("K8: the page needs no sign-in but the key; making a card needs the cron secret or the Otto email", async () => {
-  seed(); const { link } = await X.coachMake(); const k = link.split("#k=")[1];
+  seed(); const { key_link } = await X.coachMake(); const k = key_link.split("#k=")[1];
   const base = "https://x.supabase.co/functions/v1/winston";
   const g = await X.handle(new Request(base + "?fn=coach&k=" + k));
   assert(g.status === 200 && (await g.json()).card.trades.length === 10, "GET with key");
-  assert((await X.handle(new Request(base + "?fn=coach"))).status === 404, "no key");
+  assert((await X.handle(new Request(base + "?fn=coach"))).status === 401, "no key and no token: needs the code");
   const p = await X.handle(new Request(base + "?fn=coach", { method: "POST", body: JSON.stringify({ k, items: [{ item: "x", note: "Size up on A+ setups." }] }) }));
   assert(p.status === 200, "POST with key");
   assert((await X.handle(new Request(base + "?fn=coach_make", { method: "POST", body: "{}" }))).status === 401, "make without cron/sign-in");
@@ -180,7 +180,7 @@ Deno.test("K9: the wall lets Winston use only his own scorecard tables", () => {
 });
 
 Deno.test("K10: belt and braces — a malformed key never reaches the database, a card is only opened when its key matches exactly, and an unfilled real order never counts as real money", async () => {
-  seed(); const { link } = await X.coachMake(); const k = link.split("#k=")[1];
+  seed(); const { key_link } = await X.coachMake(); const k = key_link.split("#k=")[1];
   CALLS.length = 0;
   for (const bad of ["abc&key=neq.x", k.toUpperCase(), k + "0", "' or 1=1"]) assert((await X.coachRead(bad)).status === 404, "bad key " + bad);
   assert(!CALLS.some((c) => c.includes("winston_coach_cards")), "malformed keys never queried: " + CALLS.join(","));
