@@ -113,9 +113,10 @@ Deno.test("P8: exits are never behind a switch, the set route is owner-only, and
   assert((src.match(/await powerGate\(tag\)/g) || []).length === 2, "both ways out to Claude pass the gate");
 });
 
-Deno.test("P9: the app is 5.9.20 in both places and Settings has the Power panel wired to the two routes and Winston's own switch", () => {
+Deno.test("P9: the app version matches in both places and Settings has the Power panel wired to the two routes and Winston's own switch", () => {
   const html = Deno.readTextFileSync(new URL("../../index.html", import.meta.url)), sw = Deno.readTextFileSync(new URL("../../sw.js", import.meta.url));
-  assert(html.includes('const BUILD="5.9.20";') && sw.includes("const VERSION = 'otto-v5.9.20';"), "both 5.9.20");
+  const bv = (html.match(/const BUILD="([\d.]+)";/) || [])[1];
+  assert(bv && sw.includes("const VERSION = 'otto-v" + bv + "';"), "BUILD and VERSION match: " + bv);
   assert(html.includes('id="sPowerBox"') && html.includes('dkApi("power_get")') && html.includes('dkApi("power_set",{group:k,on})') && html.includes('winApi("config_set",{enabled:on})'), "panel + routes");
   assert(/if\(!on&&PW\.win===true\)\{await winApi\("config_set",\{enabled:false\}\)/.test(html) && !/winApi\("config_set",\{enabled:true\}\)/.test(html), "the master button can switch Winston off but never on");
   assert(html.includes("if(typeof pwLoad===\"function\")pwLoad();"), "Settings loads it");

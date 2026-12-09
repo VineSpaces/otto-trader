@@ -84,7 +84,7 @@ function assert(c: unknown, msg: string) { if (!c) throw new Error("ASSERT: " + 
 const reset = () => {
   for (const k of Object.keys(T)) delete T[k];
   LOG.length = 0; FETCHES.length = 0; CLAUDE_BODIES.length = 0; MCP.length = 0; ID = 0;
-  T.otto_settings = [{ key: "limits", value: { size_cap_on: false, kill_on: false, live_coach_call: true, live_coach_level: true, live_jarvis: true } }];
+  T.otto_settings = [{ key: "limits", value: { live_desk: true, size_cap_on: false, kill_on: false, live_coach_call: true, live_coach_level: true, live_jarvis: true } }];
   M.clearCacheForTest?.();
   T.otto_users = [
     { email: HOUSE, name: "Otto (house)", role: "owner", status: "active" },
@@ -309,4 +309,80 @@ Deno.test("v5.0 paper-only (b): the tick visits a member room with an open pract
   assert(r2.visited.length === 1, "round-robin: a second pass still finds Josh's open trade");
   // BABY (invited, not active) is never visited
   assert(!r.visited.includes(BABY) && !r.skipped.includes(BABY) && !r2.visited.includes(BABY), "invited rooms are not visited");
+});
+
+/* ---------- v5.9.21 (9 Dec 2026): THE DESK LOCK. limits.live_desk off (the default) = no opening order leaves the Desk for Robinhood. ---------- */
+const WHY = { setup: "trend continuation above the box", why_now: "it just reclaimed the level", kills: "a 5-min close under 778.6" };
+const lockOff = (extra: any = {}) => { reset(); T.otto_settings = [{ key: "limits", value: { size_cap_on: false, kill_on: false, live_coach_call: true, live_coach_level: true, live_jarvis: true, ...extra } }]; M.clearCacheForTest?.(); };
+
+Deno.test("K1: lock missing from the settings = OFF. The house's manual Order ticket is a PRACTICE card and Approve never calls a Robinhood write", async () => {
+  lockOff();
+  const card: any = await inRoom(HOUSE, () => M.proposeAction(spyCard(), HOUSE, { manual: true }));
+  assert(card.status === "paper_wait" && /^PAPER — /.test(card.title) && card.plan?.practice === true, "practice card: " + card.status + " " + card.title);
+  assert((card.checks || []).some((c: any) => c.practice && /Real orders on the Desk are switched off/.test(c.text)), "the card says why: " + JSON.stringify(card.checks).slice(0, 300));
+  MCP.length = 0;
+  const ok: any = await inRoom(HOUSE, () => M.actOnForTest(card.id, "approve", HOUSE, WHY));
+  assert(ok.status === "paper_taken", "approve = practice fill: " + ok.status);
+  assert(!MCP.some(isWrite), "no Robinhood write: " + MCP.join(","));
+});
+
+Deno.test("K2: lock off beats every 'can go LIVE' switch: a coach call and a Baby J idea (not manual) are practice cards too", async () => {
+  lockOff({ live_desk: false });
+  for (const origin of ["coach_call", "jarvis"]) {
+    const c = spyCard(); (c.plan as any).origin = origin;
+    const card: any = await inRoom(HOUSE, () => M.proposeAction(c, "watcher"));
+    const row = T.otto_actions.find((a) => a.id === card.id) || T.otto_actions[T.otto_actions.length - 1];
+    assert(row && row.status !== "pending" && row.status !== "running" && row.status !== "done", origin + " is not live: " + row?.status);
+    T.otto_actions = [];
+  }
+  assert(!MCP.some((t) => /^place_/.test(t)), "nothing placed: " + MCP.join(","));
+});
+
+Deno.test("K3: a LIVE card that was already pending when the lock went off is NOT sent on Approve; the Desk says so", async () => {
+  lockOff({ live_desk: true });
+  const card: any = await inRoom(HOUSE, () => M.proposeAction(spyCard(), HOUSE, { manual: true }));
+  assert(card.status === "pending", "live while the lock is on: " + card.status);
+  T.otto_settings[0].value.live_desk = false; M.clearCacheForTest?.();
+  MCP.length = 0;
+  const r: any = await inRoom(HOUSE, () => M.actOnForTest(card.id, "approve", HOUSE, WHY));
+  assert(r.status === "rejected" && r.plan?.blocked === "desk_lock", "refused: " + r.status);
+  assert(!MCP.some(isWrite), "no Robinhood write: " + MCP.join(","));
+  assert(T.otto_desk.some((d) => /NOT sent/.test(d.content) && /Real orders on the Desk are switched OFF/.test(d.content)), "Desk line written");
+});
+
+Deno.test("K4: lock off: a stock BUY gets no card at all; closing an option position and cancelling an order still make normal cards", async () => {
+  lockOff();
+  let e = "";
+  try { await inRoom(HOUSE, () => M.proposeAction({ title: "Buy 5 SPY", calls: [{ service: "rh", tool: "place_equity_order", args: { symbol: "SPY", side: "buy", quantity: "5", type: "market" } }] }, HOUSE)); } catch (x) { e = (x as Error).message; }
+  assert(/NO CARD/.test(e) && /switched OFF/.test(e), "stock buy refused: " + e);
+  let e2 = "";   // the fake account holds no position, so the card stops at "nothing to close": what matters is that the lock did not stop it
+  try { await inRoom(HOUSE, () => M.proposeAction({ title: "Sell 1 SPY 781C", calls: [{ service: "rh", tool: "place_option_order", args: { legs: [{ option_id: "opt-spy-781c", side: "sell", position_effect: "close" }], quantity: "1", type: "limit", price: "3.50", time_in_force: "gfd" } }] }, HOUSE, { manual: true })); } catch (x) { e2 = (x as Error).message; }
+  assert(!/switched OFF/.test(e2) && /nothing to close/.test(e2), "a close is not stopped by the lock: " + e2);
+  const cancel: any = await inRoom(HOUSE, () => M.proposeAction({ title: "Cancel it", calls: [{ service: "rh", tool: "cancel_option_order", args: { order_id: "o1" } }] }, HOUSE, { manual: true }));
+  assert(cancel.status === "pending", "a cancel card is a normal card: " + cancel.status);
+});
+
+Deno.test("K5: deskNewRisk names exactly the orders that add risk", () => {
+  const n = M.deskNewRisk;
+  assert(n("place_option_order", { legs: [{ side: "buy", position_effect: "open" }] }) === true, "buy to open");
+  assert(n("place_option_order", { legs: [{ side: "sell", position_effect: "open" }] }) === true, "sell to open");
+  assert(n("place_option_order", { legs: [{ side: "sell", position_effect: "close" }, { side: "buy", position_effect: "open" }] }) === true, "a roll opens");
+  assert(n("place_option_order", { legs: [] }) === true && n("place_option_order", {}) === true, "no legs = not provably a close");
+  assert(n("place_option_order", { legs: [{ side: "sell", position_effect: "close" }] }) === false, "sell to close");
+  assert(n("place_equity_order", { side: "buy" }) === true && n("place_equity_order", {}) === true && n("place_equity_order", { side: "sell" }) === false, "stock");
+  assert(n("cancel_option_order", {}) === false && n("get_option_quotes", {}) === false && n("create_alert", {}) === false, "everything else");
+});
+
+Deno.test("K6: the lock is a limits toggle that defaults OFF; switching it ON is a loosening that waits; the app has the switch and both version numbers match", async () => {
+  assert(M.isLooser("live_desk", false, true) === true && M.isLooser("live_desk", true, false) === false, "on waits, off is now");
+  lockOff();
+  const L = await inRoom(HOUSE, () => M.getLimits());
+  assert(L.live_desk === false, "default off: " + L.live_desk);
+  const src = await Deno.readTextFile(new URL("../otto-proxy.ts", import.meta.url));
+  assert(/"live_jarvis", "live_desk"\];/.test(src), "in LIM_TOGGLES");
+  assert(src.includes('if (service === "rh" && owner() === HOUSE && deskNewRisk(tool, args) && !(await deskLiveOn())) throw new Error(DESK_LOCK_MSG);'), "the last-line guard is in call()");
+  assert(src.includes('const res = await call0("rh", tool, args);   // v5.9.21'), "Winston's path does not pass through the Desk lock");
+  const html = await Deno.readTextFile(new URL("../../index.html", import.meta.url)), sw = await Deno.readTextFile(new URL("../../sw.js", import.meta.url));
+  assert(html.includes('id="lmLiveDesk"') && html.includes('["live_desk","#lmLiveDesk","b"]'), "the switch is in Limits & goals");
+  assert(html.includes('const BUILD="5.9.21";') && sw.includes("const VERSION = 'otto-v5.9.21';"), "5.9.21 in both");
 });

@@ -1303,7 +1303,20 @@ export async function econShared(args: any): Promise<any | null> {
   const rows = c.rows.filter((e: any) => { const d = String(e?.date || "").slice(0, 10); return d >= from && d <= to && Number(e?.importance ?? 0) >= minImp; });
   return { structuredContent: { result: rows } };
 }
+/* v5.9.21: THE DESK LOCK. "New risk" = an option order with any leg that is not a close, or a stock order that is not a sell.
+   While limits.live_desk is not true, no such order leaves the house room through the Desk: proposeAction makes a practice card,
+   actOn refuses a pending one, and call() refuses it as the last line. Closes, cancels and stops are never touched.
+   Winston's own real-money path (winstonLive) has its own switch (live_mode) and does not pass through this lock. */
+export const DESK_LOCK_MSG = "Real orders on the Desk are switched OFF (Settings, Limits & goals, Which ideas can go LIVE). Nothing was sent to Robinhood.";
+export function deskNewRisk(tool: unknown, args: any): boolean {
+  const t = String(tool || "");
+  if (t === "place_option_order") { const legs = Array.isArray(args?.legs) ? args.legs : []; return !legs.length || legs.some((l: any) => l?.position_effect !== "close"); }
+  if (t === "place_equity_order") return args?.side !== "sell";
+  return false;
+}
+export async function deskLiveOn(): Promise<boolean> { return (await getLimits().catch(() => LIMIT_DEFAULTS))?.live_desk === true; }
 async function call(service: string, tool: string, args: any) {
+  if (service === "rh" && owner() === HOUSE && deskNewRisk(tool, args) && !(await deskLiveOn())) throw new Error(DESK_LOCK_MSG);
   try {
     if (service === "tv" && tool === ECON_TOOL) { const hit = await econShared(args); if (hit) return hit; }
     return await call0(service, tool, args);
@@ -1459,6 +1472,9 @@ export async function proposeAction(input: any, who: string, opts: { manual?: bo
   // (a close, a cancel, a stock order) has no practice form, so no card is made at all.
   if (owner() !== HOUSE && !opening && calls.some((c: any) => c.service === "rh" && WRITE.rh.has(c.tool)))
     throw new Error(PAPER_ONLY + " — a practice trade is closed with Close Now on the Desk; nothing is ever sent to Robinhood.");
+  // v5.9.21: the Desk lock. A new-risk order that is not an opening option card (a stock buy) has no practice form: no card.
+  if (owner() === HOUSE && !opening && calls.some((c: any) => c.service === "rh" && deskNewRisk(c.tool, c.args)) && !(await deskLiveOn()))
+    throw new Error("NO CARD — " + DESK_LOCK_MSG + " A stock buy has no practice form; an option idea becomes a practice card.");
   const openLeg = calls.flatMap((c: any) => c.tool === "place_option_order" ? (c.args?.legs || []) : []).find((l: any) => l.position_effect === "open");
   if (openLeg && !openLeg.option_id) throw new Error(`NO CARD — the opening leg has no option_id ("${String(input.title || "").slice(0, 80)}"). Look the contract up first (get_option_chains / get_option_instruments for the strike and expiry in the title) and propose again with legs[0].option_id set.`);
   // v3.14: the server stamps where the idea came from (signal / desk / scanner / alert / watcher trigger) for the Scoreboard.
@@ -1593,6 +1609,8 @@ export async function proposeAction(input: any, who: string, opts: { manual?: bo
     // v5.0 ROOMS: in a member's room EVERY opening idea (Jarvis, the coach, the Order ticket) is a PRACTICE card on their own
     // $5,000 practice book — the same card Josh answers (fills at the live ask on Approve, scored by the practice book).
     if (owner() !== HOUSE) { paper = `PRACTICE · ${PAPER_ONLY}: Approve or Reject it as a practice trade on your practice book — nothing is ever sent to Robinhood.`; practice = true; }
+    // v5.9.21: the Desk lock (limits.live_desk). Off = every opening idea in the house room, the manual Order ticket included, is a PRACTICE card.
+    if (!paper && owner() === HOUSE && LIM.live_desk !== true) { paper = `PRACTICE · Real orders on the Desk are switched off (Settings, Limits & goals). Approve or Reject it as a practice trade: nothing is ever sent to Robinhood.`; practice = true; }
     const capPct = Number(LIM.size_cap_pct) || 0;
     const capOn = LIM.size_cap_on !== false && capPct > 0 && costKnown;
     if (capOn && practice) {
@@ -2081,6 +2099,13 @@ async function actOn(id: string, decision: string, who: string, why: any = null,
     const r = await db("otto_actions?id=eq." + id + "&status=eq.pending", { method: "PATCH",
       body: JSON.stringify({ status: "expired", decided_by: who, decided_at: now }) });
     return publicAction(r[0] || a);
+  }
+  // v5.9.21: the Desk lock — a LIVE card made before the lock was switched off is not sent either.
+  if (owner() === HOUSE && (a.calls || []).some((c: any) => c.service === "rh" && deskNewRisk(c.tool, c.args)) && !(await deskLiveOn())) {
+    const r = await db("otto_actions?id=eq." + id + "&status=eq.pending", { method: "PATCH",
+      body: JSON.stringify({ status: "rejected", decided_by: "Otto (Desk lock)", decided_at: now, plan: { ...(a.plan || {}), blocked: "desk_lock" } }) });
+    await logDesk("system", "Otto", `⛔ ${a.title}: NOT sent. ${DESK_LOCK_MSG}`, id);
+    return publicAction(r?.[0] || a);
   }
   // v3.41: the why gate — an OPENING card is not placed without Josh's three lines (a close/stop card needs none).
   const opening41 = (a.calls || []).some((c: any) => c.tool === "place_option_order" && (c.args?.legs || []).some((l: any) => l.position_effect === "open"));
@@ -4217,7 +4242,7 @@ export async function winstonLive(body: any) {
     if (!chk.ok) return { status: 403, out: { ok: false, error: chk.error } };
     const args: any = { ...(body.args || {}) };
     if (tool !== "get_accounts") args.account_number = await agenticAccount();
-    const res = await call("rh", tool, args);
+    const res = await call0("rh", tool, args);   // v5.9.21: Winston's path is governed by live_mode, not by the Desk lock
     const j = mcpJson(res);
     return { status: 200, out: { ok: true, data: j ?? mcpText(res).slice(0, 60000) } };
   } catch (e) {
@@ -6421,7 +6446,10 @@ const LIMIT_DEFAULTS: any = { phase: 1, max_trade_loss: 100, weekly_loss: 150, m
   kill_on: true, kill_daily: true, kill_weekly: true, kill_trades: true,
   vwap_block: true,   // v3.39 (18 Oct, one-week trial): block a long when the stock and SPY are both under VWAP
   // v3.27: which ideas may go LIVE (real money). Everything else is a PAPER card: shown, scored, never approvable.
-  live_coach_call: true, live_coach_level: false, live_jarvis: false };
+  live_coach_call: true, live_coach_level: false, live_jarvis: false,
+  // v5.9.21 (Ifoma, 9 Dec): the master lock. Off (the default) = NO opening order from the Desk reaches Robinhood, whatever made the
+  // card (Baby J, Signals, the manual Order ticket). An opening option card is a PRACTICE card; Approve never sends it. Closing stays allowed.
+  live_desk: false };
 async function agenticValue(): Promise<number | null> {
   return cached("agentic_value", 5 * 60e3, async () => {
     try {
@@ -6452,7 +6480,7 @@ export async function getLimits(): Promise<any> {
 const num0 = (v: any) => { const n = Number(v); return isFinite(n) ? n : 0; };
 const bool = (v: any) => v === true || v === "true" || v === 1 || v === "1" || v === "on";
 // v3.26: which edits loosen a guardrail (off, or a higher number). Those wait for the next trading day 9:30 AM ET.
-const LIM_TOGGLES = ["size_cap_on", "max_loss_on", "daily_on", "weekly_on", "trades_on", "kill_on", "kill_daily", "kill_weekly", "kill_trades", "live_coach_call", "live_coach_level", "live_jarvis"];
+const LIM_TOGGLES = ["size_cap_on", "max_loss_on", "daily_on", "weekly_on", "trades_on", "kill_on", "kill_daily", "kill_weekly", "kill_trades", "live_coach_call", "live_coach_level", "live_jarvis", "live_desk"];
 const LIM_HIGHER_LOOSER = ["size_cap_pct", "max_trade_pct", "max_trade_loss", "weekly_pct", "weekly_loss", "max_trades_day", "daily_losses", "daily_x"];
 const ZERO_IS_OFF = new Set(["size_cap_pct", "max_trade_pct", "max_trade_loss", "daily_losses", "daily_x"]);
 export function isLooser(k: string, oldV: any, newV: any): boolean {
@@ -6474,7 +6502,7 @@ const LIM_LABEL: Record<string, string> = { size_cap_on: "Size cap", size_cap_pc
   max_trade_loss: "Max loss per trade $", daily_on: "Daily stop", daily_losses: "Daily stop (losing trades)", daily_x: "Daily stop (× max loss)",
   weekly_on: "Weekly limit", weekly_pct: "Weekly limit %", weekly_loss: "Weekly limit $", trades_on: "Max trades per day", max_trades_day: "Max trades per day",
   kill_on: "Kill switch", kill_daily: "Kill switch · daily stop", kill_weekly: "Kill switch · weekly limit", kill_trades: "Kill switch · max trades",
-  live_coach_call: "LIVE · coach's call", live_coach_level: "LIVE · coach's level, Jarvis's direction", live_jarvis: "LIVE · Jarvis/Josh's own ideas",
+  live_coach_call: "LIVE · coach's call", live_coach_level: "LIVE · coach's level, Jarvis's direction", live_jarvis: "LIVE · Jarvis/Josh's own ideas", live_desk: "Real orders on the Desk (master lock)",
   auto_close: "Auto-close exits", warn_pct: "Warn over % of account", monthly_goal_pct: "Monthly goal %", phase: "Phase", big_day: "Big-loss day $", review_min: "Review every (min)" };
 const limShow = (k: string, v: any) => typeof v === "boolean" || LIM_TOGGLES.includes(k) || k === "auto_close" ? (bool(v) ? "on" : "off") : String(v);
 async function applyPendingLimits(L: any): Promise<any> {

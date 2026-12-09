@@ -170,7 +170,7 @@ function assert(c: unknown, msg: string) { if (!c) throw new Error("ASSERT: " + 
 // v3.26: the size cap and the kill switch are ON in production; the older tests below test other things, so they start
 // with both off (the v3.26 tests at the end turn them on).
 // v3.27: the older tests predate the LIVE-source switches, so they run with every source allowed to go live.
-const PRE326 = () => [{ key: "limits", value: { size_cap_on: false, kill_on: false, live_coach_call: true, live_coach_level: true, live_jarvis: true } }];
+const PRE326 = () => [{ key: "limits", value: { live_desk: true, size_cap_on: false, kill_on: false, live_coach_call: true, live_coach_level: true, live_jarvis: true } }];
 function reset() {
   T.otto_actions = []; T.otto_desk = []; T.otto_settings = PRE326(); T.otto_trades = []; T.otto_watch = []; T.otto_activity = [];
   T.otto_checks = []; T.otto_jason = []; T.otto_prep = []; T.otto_prep_imgs = []; T.otto_signal_batches = []; T.otto_signal_msgs = []; T.otto_signal_imgs = [];
@@ -1472,11 +1472,11 @@ Deno.test("v3.30 item 1: proposeAction refuses a card for a blocked ticker from 
 });
 
 Deno.test("v3.30 item 2: the server sets LIVE / PAPER at the front of an opening card's title; what Jarvis wrote there is replaced (META 12 Oct 14:06)", async () => {
-  reset(); (M as any).clearCacheForTest(); T.otto_settings = [{ key: "limits", value: { size_cap_on: false, kill_on: false } }];   // only the coach's call may go live
+  reset(); (M as any).clearCacheForTest(); T.otto_settings = [{ key: "limits", value: { live_desk: true, size_cap_on: false, kill_on: false } }];   // only the coach's call may go live
   const paper: any = await M.proposeAction({ ...spyCard(), title: "LIVE — Buy 1 SPY 781C 10/9 @ $3.50" }, "watcher");
   assert(paper.status === "paper_wait" && paper.title === "PAPER — Buy 1 SPY 781C 10/9 @ $3.50", "practice card: " + paper.status + " " + paper.title);   // v3.35
   T.otto_actions = []; (M as any).clearCacheForTest();
-  T.otto_settings = [{ key: "limits", value: { size_cap_on: false, kill_on: false, live_coach_call: true, live_coach_level: true, live_jarvis: true } }];
+  T.otto_settings = [{ key: "limits", value: { live_desk: true, size_cap_on: false, kill_on: false, live_coach_call: true, live_coach_level: true, live_jarvis: true } }];
   const live: any = await M.proposeAction({ ...spyCard(), title: "paper: Buy 1 SPY 781C 10/9 @ $3.50" }, "watcher");
   assert(live.status === "pending" && live.title === "LIVE — paper: Buy 1 SPY 781C 10/9 @ $3.50".replace("paper: ", ""), "live card: " + live.title);
   T.otto_actions = [];
@@ -1948,7 +1948,7 @@ const MSFT_DAY = () => [
   o26("e2", "2026-10-09T14:36:24Z", 527.5, "open", 4.00), o26("x2", "2026-10-09T14:46:44Z", 527.5, "close", 3.20)];
 function r26(iso = "2026-10-09T15:00:00Z", limits: any = {}) {
   reset(); setNow(iso); (M as any).clearCacheForTest();
-  T.otto_settings = [{ key: "limits", value: { live_coach_call: true, live_coach_level: true, live_jarvis: true, size_cap_pct: 30, ...limits } }];   // v3.27: every source may go live here, so these tests still prove the kill-switch / size-cap paper path       // v3.26 defaults: size cap 30% ON, kill switch ON
+  T.otto_settings = [{ key: "limits", value: { live_desk: true, live_coach_call: true, live_coach_level: true, live_jarvis: true, size_cap_pct: 30, ...limits } }];   // v3.27: every source may go live here, so these tests still prove the kill-switch / size-cap paper path       // v3.26 defaults: size cap 30% ON, kill switch ON
   T.otto_activity = []; T.otto_jason = [];
 }
 const port = (v: number, bp = v) => (tool: string) => tool === "get_portfolio" ? { data: { total_value: String(v), buying_power: { buying_power: String(bp) } } } : null;
@@ -2249,16 +2249,16 @@ Deno.test("v5.9.11 Coaches Corner: spread / sold-option posts are not scored (ol
 });
 
 Deno.test("v3.27: a source that is not switched on to go LIVE becomes a PAPER card (never approvable); the manual ticket is unaffected", async () => {
-  reset(); (M as any).clearCacheForTest(); T.otto_settings = [{ key: "limits", value: { size_cap_on: false, kill_on: false } }];   // defaults: only the coach's call may go live
+  reset(); (M as any).clearCacheForTest(); T.otto_settings = [{ key: "limits", value: { live_desk: true, size_cap_on: false, kill_on: false } }];   // defaults: only the coach's call may go live
   const c: any = await M.proposeAction(spyCard(), "watcher");
   assert(c.status === "paper_wait", "jarvis/watcher idea is a practice card by default (v3.35: waits for Josh): " + c.status);
   assert(c.checks.some((x: any) => x.practice && !x.paper && /PRACTICE/.test(x.text) && /nothing is ever sent to Robinhood/.test(x.text)), JSON.stringify(c.checks));
   T.otto_actions = []; (M as any).clearCacheForTest();
-  T.otto_settings = [{ key: "limits", value: { size_cap_on: false, kill_on: false, live_coach_call: true, live_coach_level: true, live_jarvis: true } }];
+  T.otto_settings = [{ key: "limits", value: { live_desk: true, size_cap_on: false, kill_on: false, live_coach_call: true, live_coach_level: true, live_jarvis: true } }];
   const d: any = await M.proposeAction(spyCard(), "watcher");
   assert(d.status === "pending", "switched on, so it can be approved: " + d.status);
   T.otto_actions = []; (M as any).clearCacheForTest();
-  T.otto_settings = [{ key: "limits", value: { size_cap_on: false, kill_on: false } }];
+  T.otto_settings = [{ key: "limits", value: { live_desk: true, size_cap_on: false, kill_on: false } }];
   const m: any = await M.proposeAction(spyCard(), "ottotrader@vinecreativestudio.com", { manual: true });
   assert(m.status === "pending", "manual ticket is not paper: " + m.status);
 });
@@ -2322,7 +2322,7 @@ Deno.test("v3.33 Close Now: no position → no trades; quote or bars failing →
 
 Deno.test("v3.33 Close Now: a person's press sells it all at market, cancels the stop first, works with Auto-close OFF and with no card rule met, and is written to the Desk", async () => {
   reset(); setNow(CN_NOW); (M as any).clearCacheForTest();
-  T.otto_settings = [{ key: "limits", value: { auto_close: false, size_cap_on: false, kill_on: false } }];
+  T.otto_settings = [{ key: "limits", value: { live_desk: true, auto_close: false, size_cap_on: false, kill_on: false } }];
   orders.push(cnBuy());
   orders.push({ id: "stop-1", state: "confirmed", type: "stop_market", legs: [{ option_id: OPT, side: "sell", position_effect: "close" }] });
   T.otto_actions.push({ ...armed("AAPL", "up", 349.2, 352.4, "2026-10-14T14:21:30Z", 10), id: "card-aapl" });
@@ -2401,7 +2401,7 @@ const practiceHook = (ask: string | null) => (tool: string, args: any) => {
 };
 async function practiceCard(who = "watcher") {
   reset(); (M as any).clearCacheForTest(); setNow("2026-10-06T15:51:00Z");
-  T.otto_settings = [{ key: "limits", value: { size_cap_on: false, kill_on: false } }];
+  T.otto_settings = [{ key: "limits", value: { live_desk: true, size_cap_on: false, kill_on: false } }];
   const c: any = await M.proposeAction(spyCard(), who);
   const uid = "35353535-3535-4535-8535-353535353535"; T.otto_actions[0].id = uid; c.id = uid;   // the server wants a UUID
   return c;
@@ -2440,7 +2440,7 @@ Deno.test("v3.35: no quote at the tap = Approve still works, fills at the card's
 });
 Deno.test("v3.35: safety paper cards (kill switch, size cap, late coach call) stay auto-rejected and cannot be approved; a switched-on source is still a LIVE pending card", async () => {
   reset(); (M as any).clearCacheForTest(); setNow("2026-10-06T15:51:00Z");
-  T.otto_settings = [{ key: "limits", value: { size_cap_on: true, size_cap_pct: 5, kill_on: false, live_jarvis: true } }];
+  T.otto_settings = [{ key: "limits", value: { live_desk: true, size_cap_on: true, size_cap_pct: 5, kill_on: false, live_jarvis: true } }];
   // v3.41: the size cap no longer makes an unapprovable card — it becomes a practice card (the kill switch still does; see the v3.26 lock tests)
   const c: any = await M.proposeAction(spyCard(), "watcher");
   assert(c.status === "paper_wait" && c.checks[0].practice && /Over the size cap for LIVE/.test(c.checks[0].text), "size cap → practice: " + c.status + " " + JSON.stringify(c.checks[0]));
@@ -2448,7 +2448,7 @@ Deno.test("v3.35: safety paper cards (kill switch, size cap, late coach call) st
   const r: any = await M.actOnForTest("36363636-3636-4636-8636-363636363636", "approve", "josh@x");
   assert(r.status === "paper_taken" && !calls.some((x) => /^place_/.test(x.tool)), "Josh can take it on paper, nothing to Robinhood: " + r.status);
   reset(); (M as any).clearCacheForTest(); setNow("2026-10-06T15:51:00Z");
-  T.otto_settings = [{ key: "limits", value: { size_cap_on: false, kill_on: false, live_jarvis: true } }];
+  T.otto_settings = [{ key: "limits", value: { live_desk: true, size_cap_on: false, kill_on: false, live_jarvis: true } }];
   const l: any = await M.proposeAction(spyCard(), "watcher");
   assert(l.status === "pending" && l.title.startsWith("LIVE — "), "live path unchanged: " + l.status);
 });
@@ -2607,7 +2607,7 @@ Deno.test("v3.44 fix 1: the app asks the one-line why on EVERY reject of a waiti
    Josh or Ifoma switches it on; Baby J then answers his own PRACTICE cards (fill at the ask, his own why), on plan or OFF PLAN,
    until 3 trades / 2 losing trades / 3:00 PM. A LIVE card, the manual ticket and a card he flagged weak are never touched. */
 const HOUSE9 = "ottotrader@vinecreativestudio.com";
-const ap9 = () => { reset(); (M as any).clearCacheForTest(); T.otto_settings = [{ key: "limits", value: { size_cap_on: false, kill_on: false } }]; setNow("2026-10-06T14:32:00Z"); };   // 10:32 AM ET, only the coach's call may go live
+const ap9 = () => { reset(); (M as any).clearCacheForTest(); T.otto_settings = [{ key: "limits", value: { live_desk: true, size_cap_on: false, kill_on: false } }]; setNow("2026-10-06T14:32:00Z"); };   // 10:32 AM ET, only the coach's call may go live
 const spyWatch9 = () => T.otto_watch.push({ id: 901, day: "2026-10-06", ticker: "SPY", level: 778.6, dir: "up", status: "watching", created_at: "2026-10-06T13:00:00Z" });
 const nvda9 = () => optCard("NVDA", "NVDA-2026-10-16-put-237.5", 4.55, "down", 3.38, 235, 237);
 const mu9 = () => optCard("MU", "MU-2026-10-16-put-1075", 3.2, "down", 2.6, 1074, 1082);
@@ -2709,7 +2709,7 @@ Deno.test("v5.9 OttoPilot never touches: a card Baby J flagged weak, a LIVE card
   const nx: any = await M.proposeAction(nvda9(), "watcher");
   assert(nx.status === "paper_taken" && nx.plan.autopilot.n === 1, "the next clean card is still taken: " + nx.status);
   // LIVE: Jarvis's own ideas switched on to go live → pending, a human tap
-  ap9(); T.otto_settings = [{ key: "limits", value: { size_cap_on: false, kill_on: false, live_jarvis: true } }]; (M as any).clearCacheForTest();
+  ap9(); T.otto_settings = [{ key: "limits", value: { live_desk: true, size_cap_on: false, kill_on: false, live_jarvis: true } }]; (M as any).clearCacheForTest();
   await (M as any).autopilotRoute({ on: true, author: "Josh" }, HOUSE9);
   calls = [];
   const live: any = await M.proposeAction(spyCard(), "watcher");
