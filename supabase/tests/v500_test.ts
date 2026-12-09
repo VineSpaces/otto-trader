@@ -384,5 +384,11 @@ Deno.test("K6: the lock is a limits toggle that defaults OFF; switching it ON is
   assert(src.includes('const res = await call0("rh", tool, args);   // v5.9.21'), "Winston's path does not pass through the Desk lock");
   const html = await Deno.readTextFile(new URL("../../index.html", import.meta.url)), sw = await Deno.readTextFile(new URL("../../sw.js", import.meta.url));
   assert(html.includes('id="lmLiveDesk"') && html.includes('["live_desk","#lmLiveDesk","b"]'), "the switch is in Limits & goals");
-  assert(html.includes('const BUILD="5.9.21";') && sw.includes("const VERSION = 'otto-v5.9.21';"), "5.9.21 in both");
+  const bv = (html.match(/const BUILD="([\d.]+)";/) || [])[1];
+  assert(bv && sw.includes("const VERSION = 'otto-v" + bv + "';"), "BUILD and VERSION match: " + bv);
+  // v5.9.22: the switch's name says what ticking it does, and the Order ticket says practice or real
+  assert(html.includes("> Allow REAL orders on the Desk</label>") && !html.includes("(master lock)"), "the switch is named for what ticking it does");
+  assert(html.includes('id="tkBadge"') && html.includes("Practice only, no real money") && html.includes('j.limits.live_desk===true'), "the ticket shows practice unless the lock is on");
+  assert(html.indexOf('id="tkNote"') < html.indexOf('id="tkSide"'), "the why is asked first");
+  for (const id of ["tkSide", "tkSym", "tkType", "tkExp", "tkStrike", "tkQty", "tkPrice", "tkSetup", "tkTp1", "tkStop", "tkStopOpt", "tkNote", "tkLoss", "tkMsg", "tkGo", "tkCancel"]) assert(html.split('id="' + id + '"').length === 2, "one #" + id);
 });

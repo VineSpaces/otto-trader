@@ -322,6 +322,11 @@ label.f[data-h]{cursor:pointer}label.f[data-h]::after{content:" ?";color:var(--u
 dialog{border:0;padding:0;background:var(--surface);color:var(--ink);width:100%;max-width:100%;max-height:92dvh;
   margin:auto auto 0;border-radius:20px 20px 0 0}
 dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(3px)}
+.tk-badge{margin-left:auto;font-size:12px;font-weight:600;padding:4px 10px;border-radius:8px;background:rgba(34,197,94,.14);color:#4ade80;white-space:nowrap}
+.tk-badge.live{background:rgba(239,68,68,.16);color:#f87171}
+.tk-seg{display:flex;gap:6px}.tk-seg button{flex:1;min-height:52px;border-radius:10px;border:1px solid var(--line,#2a2f3a);background:transparent;color:var(--ink-2);font:inherit;font-weight:600;cursor:pointer}
+.tk-seg button.on{background:rgba(212,175,55,.16);border-color:#d4af37;color:#f1d27a}
+@media (min-width:900px){#dlgTicket{max-width:900px}#dlgTicket .grid.g2{grid-template-columns:repeat(4,1fr)}}
 dialog .grip{width:38px;height:4px;background:var(--surface-3);border-radius:2px;margin:10px auto 0}
 dialog .hd{padding:14px var(--gut);display:flex;align-items:baseline;gap:11px;border:0}
 dialog .hd h3{font-size:19px;font-weight:700;letter-spacing:-.02em}
@@ -1728,8 +1733,8 @@ body.otto-member .dk-rail button[data-go="winston"],body.otto-member #v4wn,body.
       <div class="lm-row"><label for="lmDay">Trades a day, max</label><input class="f" id="lmDay" type="number" min="1" step="1" inputmode="numeric"></div></div>
     <div class="lm-card" style="border-color:#1d5a24"><div class="lm-hd"><b>Which ideas can go LIVE<span class="lm-new">NEW</span></b></div>
       <p class="hint" style="margin:4px 0 6px">Switched on = a card from that source can be approved and sent to Robinhood. Switched off = a PAPER card: shown, scored, never sent. Turning one off works right away; turning one on starts the next trading day at 9:30 AM.</p>
-      <label class="lm-sw" style="font-weight:700;color:#ffc27a"><input type="checkbox" id="lmLiveDesk" style="width:18px;height:18px"> Real orders on the Desk (master lock)</label>
-      <p class="hint" style="margin:2px 0 8px 26px">Off = nothing on the Desk can open a real trade: every card, the Buy / Sell form included, is a practice card and Approve never sends it to Robinhood. Closing an open position still works. The three switches below only matter while this is on.</p>
+      <label class="lm-sw" style="font-weight:700;color:#ffc27a"><input type="checkbox" id="lmLiveDesk" style="width:18px;height:18px"> Allow REAL orders on the Desk</label>
+      <p class="hint" style="margin:2px 0 8px 26px"><b>Leave this unticked to keep everything practice.</b> Unticked = nothing on the Desk can open a real trade: every card, the Order ticket included, is a practice card and Approve never sends it to Robinhood. Ticked = real money. Closing an open position always works. The three switches below only matter while this is ticked.</p>
       <label class="lm-sw" style="font-weight:500"><input type="checkbox" id="lmLiveCall" style="width:18px;height:18px"> Coach's call (his level and his direction)</label>
       <label class="lm-sw" style="font-weight:500"><input type="checkbox" id="lmLiveLevel" style="width:18px;height:18px"> Coach's level or ticker, Jarvis picks the direction</label>
       <label class="lm-sw" style="font-weight:500"><input type="checkbox" id="lmLiveJarvis" style="width:18px;height:18px"> Jarvis, Baby J and Josh's own ideas</label></div>
@@ -1776,27 +1781,26 @@ body.otto-member .dk-rail button[data-go="winston"],body.otto-member #v4wn,body.
 </dialog>
 
 <dialog id="dlgTicket">
-  <div class="grip"></div><div class="hd"><h3>Order ticket</h3></div>
+  <div class="grip"></div><div class="hd" style="align-items:center"><h3>Order ticket</h3><span class="tk-badge" id="tkBadge">Practice only, no real money</span></div>
   <div class="bd">
-    <p class="hint" style="margin-top:0">Robinhood Agentic account only. This makes the same card as Jarvis does, with the cost check and rule check. Nothing is sent until you click Approve on the card.</p>
+    <label class="f" for="tkNote" style="margin-top:0">Why are we going in?</label><input class="f" id="tkNote" placeholder="Rejection at the 760 gap, rates rising" autocomplete="off" style="margin-bottom:12px">
     <div class="grid g2">
       <div><label class="f" for="tkSide">Action</label><select class="f" id="tkSide"><option value="buy_open">Buy to open</option><option value="sell_close">Sell to close</option></select></div>
       <div><label class="f" for="tkSym">Ticker</label><input class="f" id="tkSym" placeholder="SPY" autocapitalize="characters" autocomplete="off"></div>
-      <div><label class="f" for="tkType">Call / put</label><select class="f" id="tkType"><option value="call">Call</option><option value="put">Put</option></select></div>
+      <div><label class="f" for="tkType">Call / put</label><div class="tk-seg" id="tkSeg" role="group" aria-label="Call or put"><button type="button" data-v="call" class="on">Call</button><button type="button" data-v="put">Put</button></div><select id="tkType" hidden><option value="call">Call</option><option value="put">Put</option></select></div>
       <div><label class="f" for="tkExp">Expiry</label><input class="f" id="tkExp" type="date"></div>
       <div><label class="f" for="tkStrike">Strike</label><input class="f" id="tkStrike" type="number" step="any" inputmode="decimal" placeholder="760"></div>
       <div><label class="f" for="tkQty">Contracts</label><input class="f" id="tkQty" type="number" min="1" step="1" value="1"></div>
       <div><label class="f" for="tkPrice">Limit price (per share)</label><input class="f" id="tkPrice" type="number" step="0.01" inputmode="decimal" placeholder="2.10"></div>
-      <div><label class="f" for="tkSetup">Setup</label><select class="f" id="tkSetup"><option>rejection at resistance</option><option>support bounce</option><option>gap failure</option><option>breakdown</option><option>breakout</option><option>trend continuation</option><option>other</option></select></div>
-      <div class="tk-open"><label class="f" for="tkTp1">TP1 (stock price)</label><input class="f" id="tkTp1" type="number" step="any" inputmode="decimal" placeholder="required"></div>
-      <div class="tk-open"><label class="f" for="tkStop">Wrong if (stock, 5-min close)</label><input class="f" id="tkStop" type="number" step="any" inputmode="decimal" placeholder="required"></div>
       <div class="tk-open"><label class="f" for="tkStopOpt">Stop on the option ($)</label><input class="f" id="tkStopOpt" type="number" step="0.01" inputmode="decimal" placeholder="required, below the limit"></div>
+      <div class="tk-open"><label class="f" for="tkTp1">Target (stock price)</label><input class="f" id="tkTp1" type="number" step="any" inputmode="decimal" placeholder="required"></div>
+      <div class="tk-open"><label class="f" for="tkStop">Wrong if (stock, 5-min close)</label><input class="f" id="tkStop" type="number" step="any" inputmode="decimal" placeholder="required"></div>
       <div class="tk-open"><label class="f">If the stop fills there</label><div class="f mono" id="tkLoss" style="padding:9px 2px;color:var(--ink-2)">—</div></div>
+      <div><label class="f" for="tkSetup">Setup</label><select class="f" id="tkSetup"><option>rejection at resistance</option><option>support bounce</option><option>gap failure</option><option>breakdown</option><option>breakout</option><option>trend continuation</option><option>other</option></select></div>
     </div>
-    <label class="f" for="tkNote" style="margin-top:10px">Why (one line)</label><input class="f" id="tkNote" placeholder="Rejection at 760 gap, rates rising">
-    <p class="hint" id="tkMsg">A buy needs its exits. After the fill Otto puts the stop on the option and sets alerts at your wrong-if and TP1. When one fires you get a close card.</p>
+    <p class="hint" id="tkMsg">A buy needs its exits: the stop on the option, your target and your wrong-if.</p>
   </div>
-  <div class="ft"><button class="btn" id="tkCancel">Cancel</button><button class="btn solid" id="tkGo">Make the card</button></div>
+  <div class="ft"><button class="btn" id="tkCancel">Cancel</button><button class="btn solid" id="tkGo">Make the practice card</button></div>
 </dialog>
 
 <dialog id="dlgRh">
@@ -2798,7 +2802,7 @@ $("#rCopy").addEventListener("click",async()=>{try{await navigator.clipboard.wri
      major  the app works differently enough that Josh would notice
      minor  a new feature or tab
      patch  fixes, copy, corpus wiring */
-const BUILD="5.9.21";
+const BUILD="5.9.22";
 // v5.7.1 (9 Nov): the brain has three settings — label + the next one in the cycle. Server: winApi("config_set",{model}) accepts opus | sonnet55 | sonnet.
 const WIN_BRAIN={opus:"Opus 5.5",sonnet55:"Sonnet 5.5",sonnet:"Sonnet 4.6"},WIN_BRAIN_NEXT={opus:"sonnet55",sonnet55:"sonnet",sonnet:"opus"};
 function winBrainLabel(m){return WIN_BRAIN[m]||WIN_BRAIN.opus}
@@ -6470,7 +6474,7 @@ const LM_FIELDS=[["size_cap_on","#lmCapOn","b"],["size_cap_pct","#lmCapPct","n"]
   ["trades_on","#lmTradesOn","b"],["max_trades_day","#lmDay","n"],["kill_on","#lmKillOn","b"],["kill_daily","#lmKillDaily","b"],["kill_weekly","#lmKillWeekly","b"],["kill_trades","#lmKillTrades","b"],["live_coach_call","#lmLiveCall","b"],["live_coach_level","#lmLiveLevel","b"],["live_jarvis","#lmLiveJarvis","b"],["live_desk","#lmLiveDesk","b"],
   ["auto_close","#lmAuto","b"],["review_min","#lmReview","n"],["phase","#lmPhase","n"],["monthly_goal_pct","#lmGoal","n"],["warn_pct","#lmWarn","n"],["big_day","#lmBig","n"]];
 const LM_NAME={size_cap_on:"Size cap",size_cap_pct:"Size cap %",max_loss_on:"Max loss per trade",max_trade_pct:"Max loss %",daily_on:"Daily stop",daily_losses:"Daily stop (losers)",daily_x:"Daily stop (× max loss)",
-  weekly_on:"Weekly limit",weekly_pct:"Weekly limit %",trades_on:"Max trades per day",max_trades_day:"Max trades per day",kill_on:"Kill switch",kill_daily:"Kill switch · daily",kill_weekly:"Kill switch · weekly",kill_trades:"Kill switch · max trades",live_coach_call:"LIVE · coach's call",live_coach_level:"LIVE · coach's level",live_jarvis:"LIVE · Jarvis/Josh's own",live_desk:"Real orders on the Desk"};
+  weekly_on:"Weekly limit",weekly_pct:"Weekly limit %",trades_on:"Max trades per day",max_trades_day:"Max trades per day",kill_on:"Kill switch",kill_daily:"Kill switch · daily",kill_weekly:"Kill switch · weekly",kill_trades:"Kill switch · max trades",live_coach_call:"LIVE · coach's call",live_coach_level:"LIVE · coach's level",live_jarvis:"LIVE · Jarvis/Josh's own",live_desk:"Allow REAL orders on the Desk"};
 let LM=null;
 function lmWait(L){
   const p=L&&L.pending,ch=p&&p.changes?Object.entries(p.changes):[];
@@ -6607,10 +6611,15 @@ async function dkHelpAsk(q){
 /* ---------- v3.2: order ticket ---------- */
 $("#dkTicketBtn").addEventListener("click",()=>{
   if(DK.locked)return toast("Sign in with your Otto login first");
-  $("#tkMsg").className="hint";$("#tkMsg").textContent="A buy needs its exits. After the fill Otto puts the stop on the option and sets alerts at your wrong-if and TP1. When one fires you get a close card.";
+  $("#tkMsg").className="hint";$("#tkMsg").textContent="A buy needs its exits: the stop on the option, your target and your wrong-if.";
+  tkMode(false);dkApi("limits_get").then(j=>tkMode(!!(j&&j.limits&&j.limits.live_desk===true))).catch(()=>{});
   if(!$("#tkExp").value){const d=new Date();d.setDate(d.getDate()+((5-d.getDay()+7)%7||7)+(d.getDay()>=3?7:0));$("#tkExp").value=d.toISOString().slice(0,10)}
   $("#dlgTicket").showModal();
 });
+// v5.9.22: the ticket says what Approve will do. Real orders only when the Desk lock (limits.live_desk) is switched on; the server decides either way.
+let TK_LIVE=false;
+function tkMode(live){TK_LIVE=live;const b=$("#tkBadge"),g=$("#tkGo");b.className="tk-badge"+(live?" live":"");b.textContent=live?"REAL orders are ON: Approve can send a real order":"Practice only, no real money";if(!g.disabled)g.textContent=live?"Make the card":"Make the practice card"}
+$("#tkSeg").addEventListener("click",e=>{const x=e.target.closest("button[data-v]");if(!x)return;$("#tkType").value=x.dataset.v;$$("#tkSeg button").forEach(k=>k.classList.toggle("on",k===x))});
 $("#tkSide").addEventListener("change",()=>$$(".tk-open").forEach(x=>x.style.display=$("#tkSide").value==="buy_open"?"":"none"));
 $("#tkCancel").addEventListener("click",()=>$("#dlgTicket").close());
 ["tkPrice","tkStopOpt","tkQty"].forEach(id=>$("#"+id).addEventListener("input",()=>{
@@ -6631,9 +6640,9 @@ $("#tkGo").addEventListener("click",async()=>{
   try{
     const j=await dkApi("ticket",body);DK.acts[j.action.id]=j.action;
     $("#dlgTicket").close();["tkStrike","tkPrice","tkTp1","tkStop","tkStopOpt","tkNote"].forEach(id=>$("#"+id).value="");$("#tkLoss").textContent="—";
-    dkShow("desk");await dkLoadLog();dkRenderRight();toast("Card ready — review it and Approve");
+    dkShow("desk");await dkLoadLog();dkRenderRight();toast(j.action&&j.action.status==="paper_wait"?"Practice card ready: Approve or Reject":"Card ready: review it and Approve");
   }catch(e){m.className="hint dk-err";m.textContent=String(e.message).slice(0,200)}
-  b.disabled=false;b.textContent="Make the card";
+  b.disabled=false;b.textContent=TK_LIVE?"Make the card":"Make the practice card";
 });
 
 /* ---------- v3.2: Pine script of Jason's levels (Jarvis levels) ----------

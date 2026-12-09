@@ -6502,7 +6502,7 @@ const LIM_LABEL: Record<string, string> = { size_cap_on: "Size cap", size_cap_pc
   max_trade_loss: "Max loss per trade $", daily_on: "Daily stop", daily_losses: "Daily stop (losing trades)", daily_x: "Daily stop (× max loss)",
   weekly_on: "Weekly limit", weekly_pct: "Weekly limit %", weekly_loss: "Weekly limit $", trades_on: "Max trades per day", max_trades_day: "Max trades per day",
   kill_on: "Kill switch", kill_daily: "Kill switch · daily stop", kill_weekly: "Kill switch · weekly limit", kill_trades: "Kill switch · max trades",
-  live_coach_call: "LIVE · coach's call", live_coach_level: "LIVE · coach's level, Jarvis's direction", live_jarvis: "LIVE · Jarvis/Josh's own ideas", live_desk: "Real orders on the Desk (master lock)",
+  live_coach_call: "LIVE · coach's call", live_coach_level: "LIVE · coach's level, Jarvis's direction", live_jarvis: "LIVE · Jarvis/Josh's own ideas", live_desk: "Allow REAL orders on the Desk",
   auto_close: "Auto-close exits", warn_pct: "Warn over % of account", monthly_goal_pct: "Monthly goal %", phase: "Phase", big_day: "Big-loss day $", review_min: "Review every (min)" };
 const limShow = (k: string, v: any) => typeof v === "boolean" || LIM_TOGGLES.includes(k) || k === "auto_close" ? (bool(v) ? "on" : "off") : String(v);
 async function applyPendingLimits(L: any): Promise<any> {
