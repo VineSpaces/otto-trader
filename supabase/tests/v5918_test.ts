@@ -292,9 +292,10 @@ Deno.test("L16: the wall: Winston may use only his own coach tables; coach_acces
   X.dbGuard("winston_settings?key=eq.coach_access", "GET"); X.dbGuard("winston_coach_cards?id=eq.1", "PATCH");
 });
 
-Deno.test("L17: the app BUILD and the service-worker VERSION are bumped together to 5.9.18", () => {
+Deno.test("L17: the app BUILD and the service-worker VERSION are bumped together (5.9.18 at the time; later releases pin their own number)", () => {
   const html = Deno.readTextFileSync(new URL("../../index.html", import.meta.url)), sw = Deno.readTextFileSync(new URL("../../sw.js", import.meta.url));
-  assert(html.includes('const BUILD="5.9.18";') && sw.includes("const VERSION = 'otto-v5.9.18';"), "both 5.9.18");
+  const b = /const BUILD="(\d+\.\d+\.\d+)";/.exec(html)?.[1], v = /const VERSION = 'otto-v(\d+\.\d+\.\d+)';/.exec(sw)?.[1];
+  assert(!!b && b === v, "the two numbers match: " + b + " / " + v);
 });
 
 Deno.test("L18: the Otto desk has the Coach grades button, the popup route, and the scoreboard strip keeps its scroll (no scrollIntoView)", () => {

@@ -2555,6 +2555,7 @@ export function aiMeter(r: Response, tag: string, model: string): Response {
   } catch { return r; }
 }
 async function aiFetch(tag: string, init: RequestInit): Promise<Response> {
+  await powerGate(tag);                                                                // v5.9.20: a switched-off part makes no Claude call
   const r = await fetch("https://api.anthropic.com/v1/messages", init);
   let model = "?"; try { model = JSON.parse(String(init.body)).model || "?"; } catch { /* */ }
   return aiMeter(r, tag, model);
@@ -2565,6 +2566,7 @@ async function aiFetch(tag: string, init: RequestInit): Promise<Response> {
 async function claudeFetch(body: any, deadline: number): Promise<Response> {
   const tag = String(body?._tag || "other");                                           // v5.9.3: who is asking — stamped with the tokens, never sent to Claude
   if (body && "_tag" in body) { body = { ...body }; delete body._tag; }
+  await powerGate(tag);                                                                // v5.9.20
   if (TEST?.claude) return TEST.claude(body);
   const rk = await roomKey();                                                          // v5.0: the room's key; the house's on cron paths
   const apiKey = rk.key;
@@ -2803,6 +2805,7 @@ async function deskSetup(opt: { fast?: boolean } = {}) {
 }
 
 export async function desk(req: Request, who: string, _apiKey: string) {
+  if (!(await powerOn("chat"))) throw new Error(powerOffMsg("chat"));                  // v5.9.20
   const body = await req.json().catch(() => ({}));
   const history = Array.isArray(body.messages) ? body.messages.slice(-24) : [];
   if (!history.length) throw new Error("no messages");
@@ -5243,6 +5246,7 @@ Work quietly — don't narrate your lookups. When you're done, write the read fo
 }
 
 export async function signalProcess(bid: number, ins: any[], imgs: { mime: string; data: string }[], cfg: any) {
+  if (!(await powerOn("signals"))) { await sigBatch(bid, { status: "nothing", read: "Signals is switched off in Power, so this post was saved but not read." }); return; }   // v5.9.20
   const apiKey = Deno.env.get("ANTHROPIC_KEY") || "";
   try {
     ins.sort((a: any, b: any) => Date.parse(a.posted_at) - Date.parse(b.posted_at));
@@ -5316,6 +5320,7 @@ async function kickJarvis(bid: number): Promise<boolean> {
 }
 
 export async function signalJarvis(bid: number) {
+  if (!(await powerOn("signals"))) return;                                             // v5.9.20
   const cfg = await sigCfg();
   const b = (await db("otto_signal_batches?select=*&id=eq." + bid))?.[0];
   if (!b || b.status !== "jarvis") return;
@@ -6207,6 +6212,78 @@ async function putSetting(key: string, value: any, by = "otto") {
     body: JSON.stringify({ key, value, updated_by: by, updated_at: new Date().toISOString() }) });
 }
 
+/* ---- v5.9.20 (Ifoma, 9 Dec 2026: "a button that I can turn back on … a toggle that turns each thing off") POWER.
+   Four switches for the house's API spend, kept in otto_settings "power": signals (the AI that reads the coach's Discord posts and
+   builds cards), watcher (price levels, the 9:20 scanner, TradingView alert reads), chat (anything a person asks Baby J for), auto
+   (the timed jobs: morning read, daily recap, Friday review, charts, check-ins). OFF means no Claude call is made for that part:
+   every call passes powerGate() on its way out, and the busy timed paths stop early so nothing errors or pings. Raw Discord posts
+   are still saved while Signals is off. Exits (exitsTick, stops, the kill switch) are never behind a switch. A missing or unreadable
+   setting means ON. Winston has his own switch (his config.enabled); this file never reads his tables (G4). */
+export const POWER_GROUPS = ["signals", "watcher", "chat", "auto"] as const;
+export type PowerGroup = typeof POWER_GROUPS[number];
+export const POWER_DEFAULT: Record<PowerGroup, boolean> = { signals: true, watcher: true, chat: true, auto: true };
+export const POWER_LABEL: Record<PowerGroup, string> = { signals: "Signals", watcher: "The Watcher", chat: "Baby J chat", auto: "Automatic jobs" };
+export const POWER_RATES_DEFAULT = { in: 3, out: 15, cache_w: 3.75, cache_r: 0.3 };   // dollars per million tokens (list price); "rates" in the setting overrides
+const POWER_AUTO_TAGS = new Set(["whats_moving", "weekly_review", "report_card", "text", "tool:pick_boxes", "write", "plan", "other"]);
+export function powerGroupOfTag(tag: string): PowerGroup {
+  const t = String(tag || "");
+  if (/^(run:signals|run:selftest|signal_extract|post_extract|ears)$/.test(t)) return "signals";
+  if (/^run:(watcher|scanner|alert)$/.test(t)) return "watcher";
+  if (t.startsWith("run:")) return (t.includes("@") || t === "run:desk") ? "chat" : "auto";
+  return POWER_AUTO_TAGS.has(t) ? "auto" : "chat";
+}
+export function powerMerge(v: any): Record<PowerGroup, boolean> {
+  const out: any = { ...POWER_DEFAULT };
+  for (const g of POWER_GROUPS) if (v && typeof v[g] === "boolean") out[g] = v[g];
+  return out;
+}
+export async function powerState(): Promise<Record<PowerGroup, boolean>> {
+  if (TEST) return powerMerge(TEST.power ? TEST.power() : null);
+  return powerMerge(await setting("power").catch(() => null));
+}
+export async function powerOn(g: PowerGroup): Promise<boolean> { return (await powerState())[g] !== false; }
+export const powerOffMsg = (g: PowerGroup) => `${POWER_LABEL[g]} is switched off in Power (Settings). Switch it back on there to use this.`;
+async function powerGate(tag: string): Promise<void> {
+  const g = powerGroupOfTag(tag);
+  if (!(await powerOn(g))) throw new Error(powerOffMsg(g));
+}
+export function powerCost(rows: any[], rates: any = POWER_RATES_DEFAULT): Record<PowerGroup, number> {
+  const out: any = { signals: 0, watcher: 0, chat: 0, auto: 0 }, n = (x: any) => Math.max(0, Number(x) || 0);
+  for (const r of rows || []) out[powerGroupOfTag(r.tag)] += (n(r.tin) * rates.in + n(r.tout) * rates.out + n(r.cache_w) * rates.cache_w + n(r.cache_r) * rates.cache_r) / 1e6;
+  for (const g of POWER_GROUPS) out[g] = Math.round(out[g] * 100) / 100;
+  return out;
+}
+/* fn=power_get: the switches + what each part cost on the last full day that has usage (from otto_ai_log, at the rates above). */
+export async function powerGet(): Promise<any> {
+  const raw = await setting("power").catch(() => null);
+  const rates = { ...POWER_RATES_DEFAULT, ...(raw && typeof raw.rates === "object" ? raw.rates : {}) };
+  const since = new Date(Date.now() - 6 * 86400e3).toISOString(), today = etParts().date;
+  const rows: any[] = (await db(`otto_ai_log?select=at,tag,tin,tout,cache_w,cache_r&at=gte.${since}&order=at.desc&limit=4000`).catch(() => [])) || [];
+  const by: Record<string, any[]> = {};
+  for (const r of rows) { const d = etParts(new Date(r.at)).date; if (d < today) (by[d] ||= []).push(r); }
+  const day = Object.keys(by).sort().pop() || null;
+  return { ok: true, power: powerMerge(raw), day, cost: day ? powerCost(by[day], rates) : null, calls: day ? by[day].length : 0, rates, labels: POWER_LABEL };
+}
+/* fn=power_set (owner only): {group, on} for one switch, or {all: true|false} for the four of them. Written on the Desk log. */
+export async function powerSet(body: any, who: string): Promise<any> {
+  const raw = (await setting("power").catch(() => null)) || {};
+  const next: any = { ...raw, ...powerMerge(raw) };
+  const changed: string[] = [];
+  const put = (g: PowerGroup, on: boolean) => { if (next[g] !== on) { next[g] = on; changed.push(`${POWER_LABEL[g]} ${on ? "ON" : "OFF"}`); } };
+  if (typeof body?.all === "boolean") for (const g of POWER_GROUPS) put(g, body.all);
+  else {
+    const g = String(body?.group || "") as PowerGroup;
+    if (!(POWER_GROUPS as readonly string[]).includes(g)) throw new Error("unknown switch");
+    if (typeof body?.on !== "boolean") throw new Error("on must be true or false");
+    put(g, body.on);
+  }
+  if (changed.length) {
+    await putSetting("power", next, who);
+    await logDesk("system", "Otto", `⏻ Power: ${who} switched ${changed.join(", ")}.`).catch(() => {});
+  }
+  return { ...(await powerGet()), changed };
+}
+
 /* ---- v3.8 (5 Oct 2026): the Desk layout Ifoma and Josh customize — side-tab
    order / names / hidden / landing tab, and side-card order / column / collapsed.
    Shared by both laptops. Validated loosely: keys and labels only, nothing runs. */
@@ -6785,6 +6862,7 @@ export const WATCH_TF: 5 | 10 = 10;     // v3.42: the bar whose close fires a Wa
 export async function watchTick(now = Date.now()) {
   const c = marketClock(new Date(now));
   if (c.status !== "open") return { ok: true, skipped: c.status };
+  if (!(await powerOn("watcher"))) return { ok: true, skipped: "the Watcher is switched off" };   // v5.9.20: no level fires, so no read is paid for
   const rows = (await watchRows(c.date, "watching")) as any[];
   if (!rows.length) return { ok: true, levels: 0 };
   const start = nyIso(c.date, "9:30 AM") || new Date(now - 7 * 3600e3).toISOString();
@@ -6833,6 +6911,7 @@ export async function watchTick(now = Date.now()) {
 
 const SETUP_FOR: Record<string, string> = { "break|up": "breakout", "break|down": "breakdown", "pullback-hold|up": "support bounce", "rejection|down": "rejection at resistance" };
 export async function watchJarvis(id: number, d: "up" | "down") {
+  if (!(await powerOn("watcher"))) return { ok: true, skipped: true };                 // v5.9.20
   const r = (await db(`otto_watch?select=*&id=eq.${id}`))?.[0];
   const f = r?.fired?.[d];
   if (!r || !f || f.read) return { ok: true, skipped: true };
@@ -6875,6 +6954,7 @@ Work quietly. Finish with a line that is exactly READ: and then 2 short plain se
 
 /* ------------------------------------------------------------ 9:20 scanner (SPY, QQQ, Mag-7) */
 export async function watchScan(by = "scanner 9:20") {
+  if (!(await powerOn("watcher"))) return { ok: true, skipped: "the Watcher is switched off", proposed: [] };   // v5.9.20
   const { cs, sys, tools, ctxLine } = await deskSetup();
   const runTools = [...tools.filter((t: any) => t.name !== "close_position" && t.name !== "propose_action" && !/^tv__/.test(String(t.name || ""))), WATCH_TOOL];
   const prompt = `${ctxLine}
@@ -7872,6 +7952,7 @@ export async function linkResults(rows: any[]) {
 // Tests each link a real signal uses, with a canned post — nothing is stored as a signal and no real card is made.
 export async function signalSelfTest(force = false) {
   const c = marketClock();
+  if (!force && !(await powerOn("signals"))) return { ok: true, skipped: "Signals is switched off" };   // v5.9.20
   if (!force) {
     if (!isTradingDay(c.date)) return { ok: true, skipped: "not a trading day" };
     const s = await setting("selftest_day").catch(() => null);
@@ -8792,7 +8873,7 @@ Deno.serve(async (req) => {
   if (fn0 === "alert_jarvis") {
     if (!cronAllowed(req)) return json({ ok: false, error: "bad cron secret" }, 401);
     const bj = await req.json().catch(() => ({}));
-    background(alertJarvis(Array.isArray(bj.fires) ? bj.fires : []));
+    if (await powerOn("watcher")) background(alertJarvis(Array.isArray(bj.fires) ? bj.fires : []));   // v5.9.20
     return json({ ok: true, started: "alert_jarvis" }, 202);
   }
   // v3.14: the Watcher — every minute 9:30–4:00 ET; the 9:20 scanner; the Scoreboard every 5 minutes.
@@ -8849,20 +8930,20 @@ Deno.serve(async (req) => {
   }
   if (fn0 === "cron_charts") {      // v3.25: every 10 min; works only in the night (8:30–10 PM) and 8:45 AM windows
     if (!cronAllowed(req)) return json({ ok: false, error: "bad cron secret" }, 401);
-    background(chartsCron().catch((e) => console.error("charts", e)));
+    if (await powerOn("auto")) background(chartsCron().catch((e) => console.error("charts", e)));   // v5.9.20
     background(hkRemindTick().catch((e) => console.error("homework remind", e)));   // v3.45
     return json({ ok: true, started: "charts" }, 202);
   }
   if (fn0 === "chart_one") {         // v3.25: one stock per run
     if (!cronAllowed(req)) return json({ ok: false, error: "bad cron secret" }, 401);
     const bj = await req.json().catch(() => ({}));
-    background(chartOne(bj).catch((e) => console.error("chart_one", e)));
+    if (await powerOn("auto")) background(chartOne(bj).catch((e) => console.error("chart_one", e)));   // v5.9.20
     return json({ ok: true, started: "chart_one" }, 202);
   }
   if (fn0 === "check_jarvis") {      // v3.16: a scheduled check-in, as its own run
     if (!cronAllowed(req)) return json({ ok: false, error: "bad cron secret" }, 401);
     const bj = await req.json().catch(() => ({}));
-    background(checkJarvis(Number(bj.id)));
+    if (await powerOn("auto")) background(checkJarvis(Number(bj.id)));   // v5.9.20
     return json({ ok: true, started: "check_jarvis" }, 202);
   }
   if (fn0 === "watch_jarvis") {
@@ -8879,7 +8960,7 @@ Deno.serve(async (req) => {
     background((async () => {
       try { await watcherCheck(); } catch (e) { console.error("watcher", e); }
       try { await exitsTick(true); } catch (e) { console.error("exits", e); }
-      try { await positionReview(); } catch (e) { console.error("review", e); }
+      if (await powerOn("auto")) { try { await positionReview(); } catch (e) { console.error("review", e); } }   // v5.9.20 (exitsTick above is never switched off)
       await alertWatch(Deno.env.get("ANTHROPIC_KEY") || "");
     })());
     return json({ ok: true, started: "alerts" }, 202);
@@ -8890,6 +8971,7 @@ Deno.serve(async (req) => {
     const et = etParts();
     const force = new URL(req.url).searchParams.get("force") === "1";
     if (!force && (et.min < 1020 || et.min > 1080)) return json({ ok: true, skipped: et });
+    if (!force && !(await powerOn("auto"))) return json({ ok: true, skipped: "automatic jobs are switched off" });   // v5.9.20
     background(dailyRecap(force));
     return json({ ok: true, started: "daily" }, 202);
   }
@@ -8904,6 +8986,7 @@ Deno.serve(async (req) => {
     const apiKey = Deno.env.get("ANTHROPIC_KEY") || "";
     const et = etParts();
     const force = new URL(req.url).searchParams.get("force") === "1";
+    if (!force && !(await powerOn("auto"))) return json({ ok: true, skipped: "automatic jobs are switched off" });   // v5.9.20
     if (fn0 === "cron_morning") {
       // fires at 12:45 and 13:45 UTC; only the one that lands at 8:45 New York runs
       if (!force && (["Sat", "Sun"].includes(et.wd) || Math.abs(et.min - 525) > 20)) return json({ ok: true, skipped: et });
@@ -8946,7 +9029,7 @@ Deno.serve(async (req) => {
          "sentiment", "market_desk", "journal", "why_out", "report_card", "trade_reason", "review_get", "review_build", "score", "morning_now", "ticket", "limits_get", "limits_set", "house_rules_get", "house_rules_set", "watch_get", "watch_set", "watch_scan", "arm_callouts", "ears_arm", "ears_dismiss", "ears_remove", "ears_fix", "ears_mode", "ears_state", "performance", "help", "jason_today", "jason_sweep", "jason_score",
          "push_key", "push_sub", "push_list", "push_remove", "push_test", "layout_get", "layout_set",
          "signals_feed", "signal_img", "signals_cfg", "signals_cfg_set", "signal_chat", "signal_chat_clear", "selftest_now",
-         "playbook_get", "news_get", "feedback_add", "feedback_list", "daily_now",
+         "playbook_get", "news_get", "power_get", "power_set", "feedback_add", "feedback_list", "daily_now",
          "prep_get", "prep_submit", "prep_reply", "prep_watch", "prep_img", "score_extra", "check_cancel", "prep_lock",
          "charts_get", "chart_now", "chart_review", "chart_use", "chart_chat",
          "market_read",                                                                                                   // v4.0
@@ -9060,6 +9143,8 @@ Deno.serve(async (req) => {
         await logDesk("system", "Otto", `📌 House Rules updated by ${String(body?.author || who.split("@")[0]).slice(0, 40)} (${list.length} rule${list.length === 1 ? "" : "s"}). Jarvis follows them from the next message on.`);
         return json({ ok: true, rules: list });
       }
+      if (fn === "power_get") return json(await powerGet());                                                                 // v5.9.20
+      if (fn === "power_set") { if (!isAdmin) return json({ ok: false, error: "admin only" }, 403); return json(await powerSet(body, who)); }
       if (fn === "news_get") return json({ ok: true, ...(await newsGet()) });   // v5.9.5
       if (fn === "playbook_get") return json({ ok: true, ...(await playbookGet()) });
       // v3.18: Morning Prep + Score additions

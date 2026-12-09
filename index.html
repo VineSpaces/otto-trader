@@ -1291,6 +1291,11 @@ body.deskpop .v4ov{position:fixed;z-index:200}
 /* ===== v5.0 Rooms (29 Oct 2026): per-person rooms — own key, model, connections; the house keeps Winston ===== */
 .rm-ok{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--ink);background:rgba(46,229,157,.08);border:1px solid rgba(46,229,157,.35);border-radius:12px;padding:10px 14px;margin-bottom:8px}.rm-ok b{color:var(--up)}
 .rm-keyrow{display:flex;gap:8px;align-items:center}.rm-keyrow input{flex:1;min-width:0}.rm-keyrow .btn{flex:none;min-height:40px}
+/* v5.9.20 POWER: one switch per part that uses the AI (Settings) */
+.pw-top{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}.pw-stat{background:var(--surface-2);border-radius:12px;padding:10px 12px}.pw-stat small{display:block;color:var(--ink-2);font-size:12px;line-height:1.3}.pw-stat b{font-size:20px;font-weight:600}
+.pw-row{display:flex;align-items:center;gap:12px;border:1px solid var(--rule);border-radius:12px;padding:10px 14px;background:var(--surface);margin-bottom:8px}.pw-row .pw-t{flex:1;min-width:0}.pw-row .pw-t b{display:block;font-weight:600}.pw-row .pw-t small{color:var(--ink-2);font-size:12.5px}.pw-row .pw-c{font-size:12.5px;color:var(--ink-2);text-align:right}.pw-row.off .pw-t b,.pw-row.off .pw-c{color:var(--ink-3)}
+.pw-sw{flex:none;width:46px;height:26px;border-radius:13px;border:1px solid var(--rule);background:var(--surface-3);position:relative;cursor:pointer;padding:0;transition:background .15s}.pw-sw::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--ink-3);transition:left .15s,background .15s}.pw-sw[aria-checked="true"]{background:rgba(245,196,81,.25);border-color:#C9962B}.pw-sw[aria-checked="true"]::after{left:22px;background:#F5C451}
+@media(max-width:520px){.pw-top{grid-template-columns:1fr}.pw-row{flex-wrap:wrap}.pw-row .pw-c{order:3;width:100%;text-align:left}}
 .rm-models{display:grid;gap:8px}.rm-model{display:flex;align-items:center;gap:12px;border:1px solid var(--rule);border-radius:12px;padding:10px 14px;cursor:pointer;background:var(--surface);transition:border-color .15s}.rm-model:hover{border-color:var(--ink-3)}.rm-model.on{border-color:rgba(245,196,81,.6);box-shadow:0 0 0 1px rgba(245,196,81,.25)}
 .rm-model input{accent-color:#F5C451;width:16px;height:16px;flex:none;margin:0}.rm-model span{display:flex;flex-direction:column;line-height:1.3}.rm-model b{font-size:14px;color:var(--ink)}.rm-model small{font-size:12px;color:var(--ink-3)}.rm-model .cur{margin-left:auto;font-size:11px;color:var(--up);font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .rm-inv{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;margin-bottom:12px}.rm-inv .btn{min-height:40px}@media(max-width:560px){.rm-inv{grid-template-columns:1fr}}
@@ -1572,6 +1577,12 @@ body.otto-member .dk-rail button[data-go="winston"],body.otto-member #v4wn,body.
       <p class="hint" style="margin-top:0">Signed in as <b id="sWho"></b>. Your homework, journal and Coach history live in your account — not on this device. Sign in anywhere and it follows you.</p>
       <p class="hint">Market-data keys live on the server. The only key that is yours is the AI key below.</p>
       <button class="btn wide" id="sOut" style="margin-top:10px">Sign out</button>
+    </div>
+    <div style="margin-bottom:20px" id="sPowerBox" hidden>
+      <label class="f">Power</label>
+      <p class="hint" style="margin-top:0">Switch off any part that uses the AI, and switch it back on when you want it. Off means that part makes no AI calls. Exits and stops on open trades are never switched off.</p>
+      <div class="pw-top" id="sPowerTop"></div>
+      <div id="sPower"><p class="hint">Checking…</p></div>
     </div>
     <div style="margin-bottom:20px" id="sKeyBox">
       <label class="f">Your AI key</label>
@@ -2785,7 +2796,7 @@ $("#rCopy").addEventListener("click",async()=>{try{await navigator.clipboard.wri
      major  the app works differently enough that Josh would notice
      minor  a new feature or tab
      patch  fixes, copy, corpus wiring */
-const BUILD="5.9.18";
+const BUILD="5.9.20";
 // v5.7.1 (9 Nov): the brain has three settings — label + the next one in the cycle. Server: winApi("config_set",{model}) accepts opus | sonnet55 | sonnet.
 const WIN_BRAIN={opus:"Opus 5.5",sonnet55:"Sonnet 5.5",sonnet:"Sonnet 4.6"},WIN_BRAIN_NEXT={opus:"sonnet55",sonnet55:"sonnet",sonnet:"opus"};
 function winBrainLabel(m){return WIN_BRAIN[m]||WIN_BRAIN.opus}
@@ -3193,11 +3204,45 @@ function autoMarket(){
 $("#newsBox").addEventListener("click",e=>{if(e.target.closest("#newsBtn"))whatsMoving()});
 $("#clearRunBtn").addEventListener("click",()=>{RUN=null;LS.del("run");renderMarket();toast("Cleared — run it again")});
 
+/* ---------- v5.9.20 POWER (Ifoma, 9 Dec 2026): one switch for each part that uses the AI, with what it cost on the last full day.
+   Server: dkApi("power_get") / dkApi("power_set",{group,on}|{all}) for Signals, the Watcher, Baby J chat and Automatic jobs;
+   Winston keeps his own switch (winApi config_set {enabled}), shown here in the same list. Owner only. ---------- */
+const PW={j:null,win:null,busy:false};
+const PW_ROWS=[["winston","Winston","His own research and paper trades"],["signals","Signals","Reads the coach's posts and builds cards"],["watcher","The Watcher","Price levels, the 9:20 scan, alert reads"],["chat","Baby J chat","Anything you or Josh ask Baby J"],["auto","Automatic jobs","Morning read, daily recap, charts, check-ins"]];
+const PW_G=["signals","watcher","chat","auto"];
+const pwMoney=n=>"$"+(Math.round((+n||0)*100)/100).toFixed(2);
+async function pwLoad(){const box=$("#sPowerBox");if(!box)return;
+  if(typeof DK!=="undefined"&&DK.whoami&&DK.whoami.role!=="owner"){box.hidden=true;return}
+  try{const [j,w]=await Promise.all([dkApi("power_get"),winApi("state").catch(()=>null)]);PW.j=j;PW.win=w&&w.config?!!w.config.enabled:null;box.hidden=false;pwDraw()}
+  catch(e){box.hidden=true}}
+function pwDraw(){const j=PW.j;if(!j)return;const c=j.cost||{},p=j.power||{};let on=0,off=0;
+  PW_G.forEach(g=>{const v=+c[g]||0;if(p[g]!==false)on+=v;else off+=v});
+  $("#sPowerTop").innerHTML=j.cost?`<div class="pw-stat"><small>Switched on, a trading day</small><b>${pwMoney(on)}</b></div><div class="pw-stat"><small>About a month</small><b>$${Math.round(on*21)}</b></div><div class="pw-stat"><small>Switched off, saved a day</small><b>${pwMoney(off)}</b></div>`:"";
+  const rows=PW_ROWS.map(([k,n,d])=>{const isW=k==="winston",st=isW?PW.win:p[k]!==false;if(isW&&st===null)return "";
+    const cost=isW?(st?"On":"Off")+" · his bill is separate":(j.cost?(st?"about "+pwMoney(c[k])+" a day":"Off · was "+pwMoney(c[k])+" a day"):(st?"On":"Off"));
+    return `<div class="pw-row${st?"":" off"}"><div class="pw-t"><b>${esc(n)}</b><small>${esc(d)}</small></div><div class="pw-c">${esc(cost)}</div><button class="pw-sw" role="switch" aria-checked="${st?"true":"false"}" aria-label="${esc(n)} on or off" data-pw="${k}"></button></div>`}).join("");
+  const anyOn=PW_G.some(g=>p[g]!==false)||PW.win===true;
+  $("#sPower").innerHTML=rows+`<button class="btn wide" id="pwAll" style="margin-top:4px">${anyOn?"Turn everything off":"Turn Baby J's four parts on"}</button>`
+    +`<p class="hint">${j.day?"Costs are Baby J's side on "+esc(j.day)+", from Otto's usage log at list price.":"No usage in the last few days to price."} Winston is only switched back on with his own switch.</p>`;
+  $$("#sPower .pw-sw").forEach(b=>b.onclick=()=>pwSet(b.dataset.pw,b.getAttribute("aria-checked")!=="true"));
+  const a=$("#pwAll");if(a)a.onclick=()=>pwAll(!anyOn)}
+async function pwSet(k,on){if(PW.busy)return;PW.busy=true;
+  try{if(k==="winston"){await winApi("config_set",{enabled:on});PW.win=on}else PW.j=await dkApi("power_set",{group:k,on});
+    toast(((PW_ROWS.find(r=>r[0]===k)||[])[1]||k)+" is "+(on?"ON":"OFF"))}
+  catch(e){toast("Could not change it: "+String(e.message||e).slice(0,100))}
+  PW.busy=false;pwDraw()}
+async function pwAll(on){if(PW.busy)return;PW.busy=true;
+  try{PW.j=await dkApi("power_set",{all:on});
+    if(!on&&PW.win===true){await winApi("config_set",{enabled:false});PW.win=false}
+    toast(on?"Baby J's four parts are ON":"Everything is OFF")}
+  catch(e){toast("Could not change it: "+String(e.message||e).slice(0,100))}
+  PW.busy=false;pwDraw()}
 /* ---------- settings ---------- */
 function openSettings(){
   $("#sWho").textContent=(USER&&USER.email)||"—";
   if(typeof dkRenderConn==="function")dkRenderConn();
   if(typeof rmRenderSettings==="function")rmRenderSettings();
+  if(typeof pwLoad==="function")pwLoad();   // v5.9.20
   $("#sKey").value=CFG.key;$("#sTen").value=CFG.ten;
   $("#sTenH").value=CFG.tenH;$("#sJpy").value=CFG.jpy;$("#sMax").value=CFG.maxDay;$("#sWatch").value=CFG.watch;
   $("#dlgSet").showModal();

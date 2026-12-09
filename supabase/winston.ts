@@ -2250,6 +2250,7 @@ export async function routine(opts: { force?: boolean } = {}) {
   const cfg = await getConfig(), c = marketClock();
   if (!c.trading && !opts.force) return { ok: true, skipped: "not a trading day" };
   if (!opts.force && !(c.min >= 510 && c.min <= 565)) return { ok: true, skipped: "outside the 8:30-9:25 window" };
+  if (!opts.force && cfg.enabled === false) return { ok: true, skipped: "Winston is paused" };   // v5.9.20: off means no morning AI call either
   try { await livePreflight(cfg, c.date); } catch (e) { await wlog("live_error", { where: "routine", msg: String((e as Error).message).slice(0, 160) }); }   // v4.9: the 8:45 live preflight (off = nothing)
   const have = ((await db(`winston_days?day=eq.${c.date}&select=routine`)) || [])[0]?.routine;
   if (have && !opts.force) return { ok: true, skipped: "already done today" };
@@ -2283,6 +2284,7 @@ export async function sentiment(opts: { force?: boolean } = {}) {
   const cfg = await getConfig(), c = marketClock();
   if (!c.trading && !opts.force) return { ok: true, skipped: "not a trading day" };
   if (!opts.force && !(c.min >= 550 && c.min <= 569)) return { ok: true, skipped: "outside the 9:10-9:29 window" };
+  if (!opts.force && cfg.enabled === false) return { ok: true, skipped: "Winston is paused" };   // v5.9.20
   const have = ((await db(`winston_days?day=eq.${c.date}&select=sentiment`)) || [])[0]?.sentiment;
   if (have && !opts.force) return { ok: true, skipped: "already done today" };
   let q: any = {}; try { q = await equityQuotes(["SPY", "QQQ", "TLT", ...cfg.universe]); } catch { /* unavailable */ }
