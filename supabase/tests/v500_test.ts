@@ -392,3 +392,82 @@ Deno.test("K6: the lock is a limits toggle that defaults OFF; switching it ON is
   assert(html.indexOf('id="tkNote"') < html.indexOf('id="tkSide"'), "the why is asked first");
   for (const id of ["tkSide", "tkSym", "tkType", "tkExp", "tkStrike", "tkQty", "tkPrice", "tkSetup", "tkTp1", "tkStop", "tkStopOpt", "tkNote", "tkLoss", "tkMsg", "tkGo", "tkCancel"]) assert(html.split('id="' + id + '"').length === 2, "one #" + id);
 });
+
+/* ---------- v5.9.23 (10 Dec 2026): QUICK ENTRY on the Order ticket (Josh: "I enter on market"). Contract + size, filled at the ask, plan right after. ---------- */
+const T0: any = (globalThis as any).__OTTO_TEST__, call0 = T0.call;
+const withTv = async (fn: () => Promise<any>) => {
+  T0.call = (s: string, tool: string, args: any) => tool === "mcp-tv-search-symbols"
+    ? Promise.resolve({ content: [{ type: "text", text: JSON.stringify({ symbols: [{ symbol: "AMEX:SPY", exchange: "AMEX" }] }) }] }) : call0(s, tool, args);
+  try { return await fn(); } finally { T0.call = call0; }
+};
+const QUICK = { quick: true, side: "buy_open", symbol: "SPY", type: "call", expiry: "2026-12-18", strike: "781", qty: "1", stop_pct: 20 };
+
+Deno.test("Q1: quickLevels: stop = ask less the %, rounded DOWN to the step; wrong-if and target are that risk at the contract's delta, 1R each way", () => {
+  const a = M.quickLevels(3.60, 0.45, 780, 20, "up")!;
+  assert(a.stop_option === 2.85 && a.wrong === 778.33 && a.tp1 === 781.67, "call: " + JSON.stringify(a));
+  const b = M.quickLevels(3.60, 0.45, 780, 20, "down")!;
+  assert(b.stop_option === 2.85 && b.wrong === 781.67 && b.tp1 === 778.33, "put: " + JSON.stringify(b));
+  const c = M.quickLevels(1.00, 0.30, 100, 20, "up")!;
+  assert(c.stop_option === 0.8 && c.wrong === 99.33 && c.tp1 === 100.67, "penny steps under $3: " + JSON.stringify(c));
+  assert(M.quickLevels(3.6, 0, 780, 20, "up") === null && M.quickLevels(3.6, NaN, 780, 20, "up") === null, "no delta = no levels");
+  assert(M.quickLevels(0, 0.45, 780, 20, "up") === null && M.quickLevels(3.6, 0.45, 0, 20, "up") === null, "no ask or no stock price = no levels");
+  assert(M.quickLevels(0.01, 0.45, 780, 20, "up") === null, "a stop that rounds to zero = no levels");
+  assert(M.quickPct(20) === 20 && M.quickPct("35") === 35 && M.quickPct(4) === 20 && M.quickPct(51) === 20 && M.quickPct("x") === 20 && M.quickPct(undefined) === 20, "the % is 5 to 50, else 20");
+});
+
+Deno.test("Q2: a quick entry with the Desk lock off is a PRACTICE trade taken at the ask at once, why pending, and nothing is sent to Robinhood", async () => {
+  lockOff();
+  MCP.length = 0;
+  const a: any = await withTv(() => inRoom(HOUSE, () => M.orderTicketForTest({ ...QUICK }, HOUSE, "Josh")));
+  assert(a.status === "paper_taken", "taken: " + a.status);
+  assert(a.plan?.quick === true && a.plan?.levels_auto === true && a.plan?.quick_pct === 20 && a.plan?.practice === true, "marked quick: " + JSON.stringify(a.plan).slice(0, 300));
+  assert(a.plan?.paper_fill?.ask === 3.6 && a.plan?.why_pending === true, "filled at the ask, why pending: " + JSON.stringify(a.plan?.paper_fill));
+  assert(a.plan?.stop_option === 2.85 && a.plan?.stop === 778.33 && a.plan?.tp1 === 781.67, "starting levels: " + a.plan?.stop_option + " " + a.plan?.stop + " " + a.plan?.tp1);
+  assert(/@ 3\.60$/.test(a.title), "the title carries the ask: " + a.title);
+  assert(!MCP.some(isWrite), "no Robinhood write: " + MCP.join(","));
+  assert(T.otto_desk.some((d) => /Quick entry taken as a practice trade/.test(d.content)), "Desk line");
+});
+
+Deno.test("Q3: with real orders switched ON a quick entry is NEVER taken by the server: it makes a live card that waits for a human Approve", async () => {
+  lockOff({ live_desk: true });
+  MCP.length = 0;
+  const a: any = await withTv(() => inRoom(HOUSE, () => M.orderTicketForTest({ ...QUICK }, HOUSE, "Josh")));
+  assert(a.status === "pending", "waits: " + a.status);
+  assert(!MCP.some(isWrite), "nothing placed by the ticket: " + MCP.join(","));
+});
+
+Deno.test("Q4: after a quick entry the why box sets Josh's own target and wrong-if; a wrong-if on the wrong side of his fill is ignored", async () => {
+  lockOff();
+  const a: any = await withTv(() => inRoom(HOUSE, () => M.orderTicketForTest({ ...QUICK }, HOUSE, "Josh")));
+  const bad: any = await inRoom(HOUSE, () => M.whyAttach(a.id, HOUSE, WHY, 784, 785));
+  assert(bad.plan.tp1 === 784 && bad.plan.stop === 778.33 && bad.plan.levels_auto === true && bad.plan.why_pending === false, "target moved, bad wrong-if ignored, still starting levels: " + bad.plan.tp1 + " " + bad.plan.stop + " " + bad.plan.levels_auto);
+  lockOff();
+  const b: any = await withTv(() => inRoom(HOUSE, () => M.orderTicketForTest({ ...QUICK }, HOUSE, "Josh")));
+  const ok: any = await inRoom(HOUSE, () => M.whyAttach(b.id, HOUSE, WHY, 784, 777.5));
+  assert(ok.plan.tp1 === 784 && ok.plan.stop === 777.5 && ok.plan.stop_card === 778.33 && ok.plan.levels_auto === false, "both his own: " + JSON.stringify({ t: ok.plan.tp1, s: ok.plan.stop, auto: ok.plan.levels_auto }));
+  assert(ok.exit?.tp1 === 784 && ok.exit?.wrong_if === 777.5, "the exit plan follows: " + JSON.stringify(ok.exit).slice(0, 200));
+  assert(T.otto_desk.some((d) => /Josh set his wrong-if: 777\.5/.test(d.content)), "Desk line says so");
+});
+
+Deno.test("Q5: the full ticket is unchanged: it still needs a limit price and its exits, makes a waiting practice card, and a wrong-if sent with a why on a normal card is ignored", async () => {
+  lockOff();
+  let e = "";
+  try { await withTv(() => inRoom(HOUSE, () => M.orderTicketForTest({ side: "buy_open", symbol: "SPY", type: "call", expiry: "2026-12-18", strike: "781", qty: "1" }, HOUSE, "Josh"))); } catch (x) { e = (x as Error).message; }
+  assert(/limit price/.test(e), "no price, no card: " + e);
+  const c: any = await withTv(() => inRoom(HOUSE, () => M.orderTicketForTest({ side: "buy_open", symbol: "SPY", type: "call", expiry: "2026-12-18", strike: "781", qty: "1", price: "3.60", tp1: "784", stop: "778.6", stop_option: "2.90", setup: "breakout", note: "x" }, HOUSE, "Josh")));
+  assert(c.status === "paper_wait" && !c.plan?.quick, "a waiting practice card, not quick: " + c.status);
+  const t: any = await inRoom(HOUSE, () => M.practiceOn(T.otto_actions.find((r) => r.id === c.id), "approve", HOUSE, null, { fill_now: true }));
+  assert(t.status === "paper_taken" && t.plan.why_pending === true, "taken at the tap: " + t.status);
+  const w: any = await inRoom(HOUSE, () => M.whyAttach(c.id, HOUSE, WHY, null, 700));
+  assert(w.plan.stop === 778.6 && w.plan.levels_auto === undefined, "a normal card's wrong-if is not moved by the why box: " + w.plan.stop);
+});
+
+Deno.test("Q6: the app has both ways on one ticket, remembers the choice, and the why box asks a quick trade for its target and wrong-if", async () => {
+  const html = await Deno.readTextFile(new URL("../../index.html", import.meta.url));
+  assert(html.includes('id="tkMode"') && html.includes('data-m="quick"') && html.includes('data-m="full"'), "two buttons");
+  assert(html.includes('LS.get("tkQuick",false)') && html.includes('id="tkPct"'), "remembers the mode; the stop % is a number on the ticket");
+  assert(html.includes('dkApi("ticket",{quick:true,side:"buy_open"') && html.includes("await dkWhyAttach(a)"), "quick sends quick:true and opens the why box after the fill");
+  assert(html.includes('id="whyWrong"') && html.includes('stop:why.stop||null'), "the why box sends the wrong-if");
+  const src = await Deno.readTextFile(new URL("../otto-proxy.ts", import.meta.url));
+  assert(src.includes('if (quick && card.status === "paper_wait") {'), "only a practice card is taken by the server");
+});

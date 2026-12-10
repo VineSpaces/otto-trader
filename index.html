@@ -325,6 +325,7 @@ dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(3px)}
 .tk-badge{margin-left:auto;font-size:12px;font-weight:600;padding:4px 10px;border-radius:8px;background:rgba(34,197,94,.14);color:#4ade80;white-space:nowrap}
 .tk-badge.live{background:rgba(239,68,68,.16);color:#f87171}
 .tk-seg{display:flex;gap:6px}.tk-seg button{flex:1;min-height:52px;border-radius:10px;border:1px solid var(--line,#2a2f3a);background:transparent;color:var(--ink-2);font:inherit;font-weight:600;cursor:pointer}
+.tk-seg.tk-mode button{min-height:40px}
 .tk-seg button.on{background:rgba(212,175,55,.16);border-color:#d4af37;color:#f1d27a}
 @media (min-width:900px){#dlgTicket{max-width:900px}#dlgTicket .grid.g2{grid-template-columns:repeat(4,1fr)}}
 dialog .grip{width:38px;height:4px;background:var(--surface-3);border-radius:2px;margin:10px auto 0}
@@ -1783,20 +1784,23 @@ body.otto-member .dk-rail button[data-go="winston"],body.otto-member #v4wn,body.
 <dialog id="dlgTicket">
   <div class="grip"></div><div class="hd" style="align-items:center"><h3>Order ticket</h3><span class="tk-badge" id="tkBadge">Practice only, no real money</span></div>
   <div class="bd">
-    <label class="f" for="tkNote" style="margin-top:0">Why are we going in?</label><input class="f" id="tkNote" placeholder="Rejection at the 760 gap, rates rising" autocomplete="off" style="margin-bottom:12px">
+    <div class="tk-seg tk-mode" id="tkMode" role="group" aria-label="Ticket type" style="margin-bottom:6px"><button type="button" data-m="quick">Quick entry: get in now, plan right after</button><button type="button" data-m="full" class="on">Full plan first</button></div>
+    <p class="hint" id="tkModeHint" style="margin:0 0 8px"></p>
+    <div class="tk-full"><label class="f" for="tkNote" style="margin-top:0">Why are we going in?</label><input class="f" id="tkNote" placeholder="Rejection at the 760 gap, rates rising" autocomplete="off" style="margin-bottom:8px"></div>
     <div class="grid g2">
-      <div><label class="f" for="tkSide">Action</label><select class="f" id="tkSide"><option value="buy_open">Buy to open</option><option value="sell_close">Sell to close</option></select></div>
+      <div class="tk-full"><label class="f" for="tkSide">Action</label><select class="f" id="tkSide"><option value="buy_open">Buy to open</option><option value="sell_close">Sell to close</option></select></div>
       <div><label class="f" for="tkSym">Ticker</label><input class="f" id="tkSym" placeholder="SPY" autocapitalize="characters" autocomplete="off"></div>
       <div><label class="f" for="tkType">Call / put</label><div class="tk-seg" id="tkSeg" role="group" aria-label="Call or put"><button type="button" data-v="call" class="on">Call</button><button type="button" data-v="put">Put</button></div><select id="tkType" hidden><option value="call">Call</option><option value="put">Put</option></select></div>
       <div><label class="f" for="tkExp">Expiry</label><input class="f" id="tkExp" type="date"></div>
       <div><label class="f" for="tkStrike">Strike</label><input class="f" id="tkStrike" type="number" step="any" inputmode="decimal" placeholder="760"></div>
       <div><label class="f" for="tkQty">Contracts</label><input class="f" id="tkQty" type="number" min="1" step="1" value="1"></div>
-      <div><label class="f" for="tkPrice">Limit price (per share)</label><input class="f" id="tkPrice" type="number" step="0.01" inputmode="decimal" placeholder="2.10"></div>
-      <div class="tk-open"><label class="f" for="tkStopOpt">Stop on the option ($)</label><input class="f" id="tkStopOpt" type="number" step="0.01" inputmode="decimal" placeholder="required, below the limit"></div>
-      <div class="tk-open"><label class="f" for="tkTp1">Target (stock price)</label><input class="f" id="tkTp1" type="number" step="any" inputmode="decimal" placeholder="required"></div>
-      <div class="tk-open"><label class="f" for="tkStop">Wrong if (stock, 5-min close)</label><input class="f" id="tkStop" type="number" step="any" inputmode="decimal" placeholder="required"></div>
-      <div class="tk-open"><label class="f">If the stop fills there</label><div class="f mono" id="tkLoss" style="padding:9px 2px;color:var(--ink-2)">—</div></div>
-      <div><label class="f" for="tkSetup">Setup</label><select class="f" id="tkSetup"><option>rejection at resistance</option><option>support bounce</option><option>gap failure</option><option>breakdown</option><option>breakout</option><option>trend continuation</option><option>other</option></select></div>
+      <div class="tk-quick"><label class="f" for="tkPct">Auto stop (% under your fill)</label><input class="f" id="tkPct" type="number" min="5" max="50" step="1" value="20"></div>
+      <div class="tk-full"><label class="f" for="tkPrice">Limit price (per share)</label><input class="f" id="tkPrice" type="number" step="0.01" inputmode="decimal" placeholder="2.10"></div>
+      <div class="tk-open tk-full"><label class="f" for="tkStopOpt">Stop on the option ($)</label><input class="f" id="tkStopOpt" type="number" step="0.01" inputmode="decimal" placeholder="required, below the limit"></div>
+      <div class="tk-open tk-full"><label class="f" for="tkTp1">Target (stock price)</label><input class="f" id="tkTp1" type="number" step="any" inputmode="decimal" placeholder="required"></div>
+      <div class="tk-open tk-full"><label class="f" for="tkStop">Wrong if (stock, 5-min close)</label><input class="f" id="tkStop" type="number" step="any" inputmode="decimal" placeholder="required"></div>
+      <div class="tk-open tk-full"><label class="f">If the stop fills there</label><div class="f mono" id="tkLoss" style="padding:9px 2px;color:var(--ink-2)">—</div></div>
+      <div class="tk-full"><label class="f" for="tkSetup">Setup</label><select class="f" id="tkSetup"><option>rejection at resistance</option><option>support bounce</option><option>gap failure</option><option>breakdown</option><option>breakout</option><option>trend continuation</option><option>other</option></select></div>
     </div>
     <p class="hint" id="tkMsg">A buy needs its exits: the stop on the option, your target and your wrong-if.</p>
   </div>
@@ -2802,7 +2806,7 @@ $("#rCopy").addEventListener("click",async()=>{try{await navigator.clipboard.wri
      major  the app works differently enough that Josh would notice
      minor  a new feature or tab
      patch  fixes, copy, corpus wiring */
-const BUILD="5.9.22";
+const BUILD="5.9.23";
 // v5.7.1 (9 Nov): the brain has three settings — label + the next one in the cycle. Server: winApi("config_set",{model}) accepts opus | sonnet55 | sonnet.
 const WIN_BRAIN={opus:"Opus 5.5",sonnet55:"Sonnet 5.5",sonnet:"Sonnet 4.6"},WIN_BRAIN_NEXT={opus:"sonnet55",sonnet55:"sonnet",sonnet:"opus"};
 function winBrainLabel(m){return WIN_BRAIN[m]||WIN_BRAIN.opus}
@@ -3810,7 +3814,7 @@ function whyAsk(kind,ctx){
   const f=(id,label,hint,val,multi)=>`<label for="${id}"><b>${label}</b>${hint?" — "+hint:""}</label>${multi?`<textarea id="${id}" rows="2">${esc(val||"")}</textarea>`:`<input id="${id}" value="${esc(val||"")}">`}<div class="cnt" data-for="${id}">0</div>`;
   const chips=(k)=>(WHY_CHIPS[k]||[]).map(c=>`<span class="chip" data-chip="${esc(c)}">${esc(c)}</span>`).join("");
   $("#whyBody").innerHTML=`<p class="why-hint">${T[1]} ${WHY_MIN} characters minimum.</p>${a.title?`<div class="why-card"><b>${esc(sbTitle?sbTitle(a.title):a.title)}</b></div>`:""}`+
-    (kind==="approve"?f("whySetup","1. The setup, in your words","what is this trade?","",true)+f("whyNow","2. Why now","why this bar and not the next one?","",true)+f("whyKills","3. What kills it","pre-filled from the card's wrong-if; edit if yours is different",wrong,false)+(ctx.tp&&ctx.tp.close?`<label for="whyTp" class="why-tp"><b>4. Your target</b> — the card's target ${esc(String(ctx.tp.tp1))} is ${ctx.tp.dist<0?"already passed":"only $"+Math.abs(ctx.tp.dist).toFixed(2)+" from your fill"}. Keep it, or type the price you are riding to:</label><input id="whyTp" data-nomin="1" inputmode="decimal" value="${esc(String(ctx.tp.tp1))}">`:"")
+    (kind==="approve"?f("whySetup","1. The setup, in your words","what is this trade?","",true)+f("whyNow","2. Why now","why this bar and not the next one?","",true)+f("whyKills","3. What kills it","pre-filled from the card's wrong-if; edit if yours is different",wrong,false)+(a.plan&&a.plan.quick&&ctx.fill?`<label for="whyTp" class="why-tp"><b>4. Your target</b> (stock price). ${esc(String(a.plan.tp1))} is only a starting level; type the price you are riding to:</label><input id="whyTp" data-nomin="1" inputmode="decimal" value="${esc(String(a.plan.tp1))}"><label for="whyWrong" class="why-tp"><b>5. Wrong if</b> (stock price, 5-min close). ${esc(String(a.plan.stop))} is only a starting level; type the price that proves you wrong:</label><input id="whyWrong" data-nomin="1" inputmode="decimal" value="${esc(String(a.plan.stop))}">`:"")+(!(a.plan&&a.plan.quick&&ctx.fill)&&ctx.tp&&ctx.tp.close?`<label for="whyTp" class="why-tp"><b>4. Your target</b> — the card's target ${esc(String(ctx.tp.tp1))} is ${ctx.tp.dist<0?"already passed":"only $"+Math.abs(ctx.tp.dist).toFixed(2)+" from your fill"}. Keep it, or type the price you are riding to:</label><input id="whyTp" data-nomin="1" inputmode="decimal" value="${esc(String(ctx.tp.tp1))}">`:"")
     :kind==="reject"?f("whyNot","Why not?","", "",true)+`<div class="chips">${chips("reject")}</div>`
     :f("whyOut","Why out?","", "",true)+`<div class="chips">${chips("out")}</div>`);
   $("#whyGo").textContent=kind==="approve"?(ctx.fill?"Save my why":a.status==="paper_wait"?"Approve — practice fill at the ask":"Approve — place it"):kind==="reject"?"Reject with this why":"Save";
@@ -3823,7 +3827,7 @@ function whyAsk(kind,ctx){
     WHY_PENDING={resolve};
     const done=v=>{if(WHY_PENDING&&WHY_PENDING.resolve===resolve)WHY_PENDING=null;try{dl.close()}catch(e){}resolve(v)};
     $("#whyGo").onclick=()=>{const g=o=>String(($("#"+o)||{}).value||"").trim();
-      done(kind==="approve"?{setup:g("whySetup"),why_now:g("whyNow"),kills:g("whyKills"),...($("#whyTp")?{tp1:g("whyTp")}:{})}:kind==="reject"?g("whyNot"):g("whyOut"))};
+      done(kind==="approve"?{setup:g("whySetup"),why_now:g("whyNow"),kills:g("whyKills"),...($("#whyTp")?{tp1:g("whyTp")}:{}),...($("#whyWrong")?{stop:g("whyWrong")}:{})}:kind==="reject"?g("whyNot"):g("whyOut"))};
     $("#whyX").onclick=()=>done(null);
     dl.oncancel=ev=>{ev.preventDefault();if(kind!=="out")done(null);else toast("Say why you got out — one line")};
     dl.showModal();setTimeout(()=>fields[0]&&fields[0].focus(),50);
@@ -3834,7 +3838,7 @@ async function dkWhyAttach(a){
   const pf=a.plan&&a.plan.paper_fill||{},tp=a.plan&&a.plan.tp_check||null;
   const why=await whyAsk("approve",{card:a,fill:pf.ask,under:pf.underlying,at:pf.at,tp});
   if(why==null){toast("You are in. The trade counts — answer your why on the card.");return}
-  try{const j=await dkApi("act",{id:a.id,why_only:true,why,tp1:why.tp1||null});DK.acts[a.id]=j.action;toast(j.action.plan&&j.action.plan.tp1_card!=null&&j.action.plan.tp1!==j.action.plan.tp1_card?"Saved — your target is "+j.action.plan.tp1:"Why saved")}
+  try{const j=await dkApi("act",{id:a.id,why_only:true,why,tp1:why.tp1||null,stop:why.stop||null});DK.acts[a.id]=j.action;toast(j.action.plan&&j.action.plan.tp1_card!=null&&j.action.plan.tp1!==j.action.plan.tp1_card?"Saved — your target is "+j.action.plan.tp1:"Why saved")}
   catch(err){toast(String(err.message).slice(0,100))}
   dkRenderMsgs();dkRenderRight();sgRender();
 }
@@ -6617,10 +6621,23 @@ $("#dkTicketBtn").addEventListener("click",()=>{
   $("#dlgTicket").showModal();
 });
 // v5.9.22: the ticket says what Approve will do. Real orders only when the Desk lock (limits.live_desk) is switched on; the server decides either way.
-let TK_LIVE=false;
-function tkMode(live){TK_LIVE=live;const b=$("#tkBadge"),g=$("#tkGo");b.className="tk-badge"+(live?" live":"");b.textContent=live?"REAL orders are ON: Approve can send a real order":"Practice only, no real money";if(!g.disabled)g.textContent=live?"Make the card":"Make the practice card"}
+let TK_LIVE=false,TK_QUICK=LS.get("tkQuick",false)===true;
+const tkGoText=()=>TK_QUICK?(TK_LIVE?"Make the card":"Enter now: practice fill at the ask"):(TK_LIVE?"Make the card":"Make the practice card");
+function tkMode(live){TK_LIVE=live;const b=$("#tkBadge"),g=$("#tkGo");b.className="tk-badge"+(live?" live":"");b.textContent=live?"REAL orders are ON: Approve can send a real order":"Practice only, no real money";if(!g.disabled)g.textContent=tkGoText();tkQuick(TK_QUICK)}
+// v5.9.23: two ways to use the ticket. Quick entry = contract + size, filled at the ask at the click, the plan right after. Full plan = everything first.
+function tkQuick(q){TK_QUICK=!!q;LS.set("tkQuick",TK_QUICK);$$("#tkMode button").forEach(k=>k.classList.toggle("on",(k.dataset.m==="quick")===TK_QUICK));
+  if(TK_QUICK)$("#tkSide").value="buy_open";
+  $$(".tk-quick").forEach(x=>x.style.display=TK_QUICK?"":"none");
+  $$(".tk-full").forEach(x=>x.style.display=TK_QUICK?"none":(x.classList.contains("tk-open")&&$("#tkSide").value!=="buy_open"?"none":""));
+  $("#tkModeHint").textContent=TK_QUICK?(TK_LIVE?"Real orders are on, so quick entry only makes the card. You still Approve it yourself.":"Like a market order: you are filled at the live ask when you click. Otto sets a stop under your fill. Then you give your why, your target and your wrong-if. No why in 5 minutes counts against you on the Scoreboard.")
+    :"Everything first: your why, your limit, your stop, your target and your wrong-if. Then Approve the card.";
+  $("#tkMsg").className="hint";$("#tkMsg").textContent=TK_QUICK?"Pick the contract and the size. That is all you need to get in.":"A buy needs its exits: the stop on the option, your target and your wrong-if.";
+  const g=$("#tkGo");if(!g.disabled)g.textContent=tkGoText()}
+$("#tkMode").addEventListener("click",e=>{const x=e.target.closest("button[data-m]");if(x)tkQuick(x.dataset.m==="quick")});
+{const p=+LS.get("tkPct",20);if(p>=5&&p<=50)$("#tkPct").value=p}
+$("#tkPct").addEventListener("change",()=>{const p=Math.round(+$("#tkPct").value);if(p>=5&&p<=50)LS.set("tkPct",p)});
 $("#tkSeg").addEventListener("click",e=>{const x=e.target.closest("button[data-v]");if(!x)return;$("#tkType").value=x.dataset.v;$$("#tkSeg button").forEach(k=>k.classList.toggle("on",k===x))});
-$("#tkSide").addEventListener("change",()=>$$(".tk-open").forEach(x=>x.style.display=$("#tkSide").value==="buy_open"?"":"none"));
+$("#tkSide").addEventListener("change",()=>tkQuick(TK_QUICK));
 $("#tkCancel").addEventListener("click",()=>$("#dlgTicket").close());
 ["tkPrice","tkStopOpt","tkQty"].forEach(id=>$("#"+id).addEventListener("input",()=>{
   const p=+$("#tkPrice").value,s=+$("#tkStopOpt").value,q=Math.max(1,Math.floor(+$("#tkQty").value||1)),el=$("#tkLoss");
@@ -6633,6 +6650,19 @@ $("#tkGo").addEventListener("click",async()=>{
   const body={side:$("#tkSide").value,symbol:$("#tkSym").value.trim().toUpperCase(),type:$("#tkType").value,expiry:$("#tkExp").value,
     strike:$("#tkStrike").value,qty:$("#tkQty").value,price:$("#tkPrice").value,setup:$("#tkSetup").value,
     tp1:$("#tkTp1").value,stop:$("#tkStop").value,stop_option:$("#tkStopOpt").value,note:$("#tkNote").value.trim(),author:$("#dkWho").value||"Ifoma"};
+  if(TK_QUICK){
+    const pct=Math.round(+$("#tkPct").value);
+    if(!body.symbol||!body.expiry||!body.strike){m.className="hint dk-err";m.textContent="Ticker, expiry and strike are required.";return}
+    if(!(pct>=5&&pct<=50)){m.className="hint dk-err";m.textContent="The auto stop is a number from 5 to 50 (% under your fill).";return}
+    b.disabled=true;b.textContent="Getting the ask…";
+    try{
+      const j=await dkApi("ticket",{quick:true,side:"buy_open",symbol:body.symbol,type:body.type,expiry:body.expiry,strike:body.strike,qty:body.qty,stop_pct:pct,author:body.author});
+      const a=j.action;DK.acts[a.id]=a;$("#dlgTicket").close();$("#tkStrike").value="";
+      dkShow("desk");await dkLoadLog();dkRenderRight();
+      if(a.status==="paper_taken"){toast("Filled: practice trade taken at the ask");b.disabled=false;b.textContent=tkGoText();await dkWhyAttach(a);dkPoll();return}
+      toast(a.status==="pending"?"Real orders are ON: the card is waiting for your Approve":"Card ready: "+a.status);
+    }catch(e){m.className="hint dk-err";m.textContent=String(e.message).slice(0,200)}
+    b.disabled=false;b.textContent=tkGoText();return}
   if(!body.symbol||!body.expiry||!body.strike||!body.price){m.className="hint dk-err";m.textContent="Ticker, expiry, strike and limit price are required.";return}
   if(body.side==="buy_open"&&(!body.tp1||!body.stop||!(+body.stop_option>0))){m.className="hint dk-err";m.textContent="A buy needs its exits: TP1, wrong-if, and the stop on the option.";return}
   if(body.side==="buy_open"&&+body.stop_option>=+body.price){m.className="hint dk-err";m.textContent="The stop on the option has to be below your limit price.";return}
@@ -6642,7 +6672,7 @@ $("#tkGo").addEventListener("click",async()=>{
     $("#dlgTicket").close();["tkStrike","tkPrice","tkTp1","tkStop","tkStopOpt","tkNote"].forEach(id=>$("#"+id).value="");$("#tkLoss").textContent="—";
     dkShow("desk");await dkLoadLog();dkRenderRight();toast(j.action&&j.action.status==="paper_wait"?"Practice card ready: Approve or Reject":"Card ready: review it and Approve");
   }catch(e){m.className="hint dk-err";m.textContent=String(e.message).slice(0,200)}
-  b.disabled=false;b.textContent=TK_LIVE?"Make the card":"Make the practice card";
+  b.disabled=false;b.textContent=tkGoText();
 });
 
 /* ---------- v3.2: Pine script of Jason's levels (Jarvis levels) ----------

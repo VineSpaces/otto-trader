@@ -1790,7 +1790,7 @@ export function noWhy(a: any, now = Date.now()): boolean {
   return isFinite(at) && now - at >= NO_WHY_MIN * 60e3;
 }
 /* The second half of a fill-at-tap approve: Josh's three lines (and his own target, if he typed one) land on the already-taken card. */
-export async function whyAttach(id: string, who: string, why: any, tp1: any = null) {
+export async function whyAttach(id: string, who: string, why: any, tp1: any = null, stop: any = null) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("bad id");
   const a = (await db("otto_actions?id=eq." + id + "&select=*"))?.[0];
   if (!a) throw new Error("no such card");
@@ -1803,6 +1803,13 @@ export async function whyAttach(id: string, who: string, why: any, tp1: any = nu
   const u = Number(a.plan?.paper_fill?.underlying) || Number(a.plan?.entry_underlying) || 0;
   const ok = t > 0 && isFinite(t) && t !== old && (!(u > 0) || !a.plan?.direction || (a.plan.direction === "down" ? t < u : t > u));
   if (ok) { plan.tp1 = t; plan.tp1_card = old; plan.tp1_by = who; exit.tp1 = t; tpLine = ` Josh set his target: ${t} (the card said ${old}).`; }
+  // v5.9.23: on a quick entry the wrong-if was a starting level too; his own replaces it (it must sit on the losing side of his fill and of his target).
+  if (a.plan?.quick) {
+    const w = Number(stop), oldW = Number(a.plan?.stop), tpNow = Number(plan.tp1), down = a.plan?.direction === "down";
+    const okW = w > 0 && isFinite(w) && w !== oldW && (!(u > 0) || (down ? w > u : w < u)) && (down ? tpNow < w : tpNow > w);
+    if (okW) { plan.stop = w; plan.stop_card = oldW; plan.stop_by = who; if (exit.wrong_if != null) exit.wrong_if = w; tpLine += ` Josh set his wrong-if: ${w} (the starting level was ${oldW}).`; }
+    plan.levels_auto = !(plan.tp1_by && plan.stop_by);     // still starting levels unless he set both himself
+  }
   const r = await db("otto_actions?id=eq." + id + "&status=eq.paper_taken", { method: "PATCH", body: JSON.stringify({ plan, ...(a.exit ? { exit } : {}) }) });
   await logDesk("system", "Otto", `📝 Why for ${a.title}: "${why_ok.setup.slice(0, 120)}" · Kills it: ${why_ok.kills.slice(0, 80)}.${tpLine}`, id);
   return publicAction(r?.[0] || { ...a, plan, exit });
@@ -4284,22 +4291,39 @@ async function orderTicket(b: any, who: string, author: string) {
   const sym = String(b.symbol || "").toUpperCase().replace(/[^A-Z.]/g, "");
   const type = b.type === "put" ? "put" : "call";
   const exp = String(b.expiry || "");
-  const strike = Number(b.strike), qty = Math.floor(Number(b.qty)), price = Number(b.price);
+  const strike = Number(b.strike), qty = Math.floor(Number(b.qty));
+  let price = Number(b.price);
   const side = b.side === "sell_close" ? "sell_close" : "buy_open";
-  if (!sym || !/^\d{4}-\d{2}-\d{2}$/.test(exp) || !(strike > 0) || !(qty >= 1) || !(price > 0)) throw new Error("Fill in ticker, expiry, strike, quantity and limit price");
+  const quick = b.quick === true && side === "buy_open";       // v5.9.23: QUICK ENTRY (Josh, 10 Dec: "I enter on market")
+  if (!sym || !/^\d{4}-\d{2}-\d{2}$/.test(exp) || !(strike > 0) || !(qty >= 1) || (!quick && !(price > 0))) throw new Error(quick ? "Fill in ticker, expiry, strike and contracts" : "Fill in ticker, expiry, strike, quantity and limit price");
   const ins = mcpJson(await call("rh", "get_option_instruments", { chain_symbol: sym, expiration_dates: exp, strike_price: strike.toFixed(4), type }));
   const inst = (ins?.data?.instruments || [])[0];
   if (!inst?.id) throw new Error(`No ${sym} ${strike} ${type} expiring ${exp} on Robinhood. Check the expiry date and strike.`);
   const label = `${sym} ${strike % 1 ? strike : Math.round(strike)}${type === "put" ? "P" : "C"} ${exp.slice(5).replace("-", "/")}`;
-  const title = `${side === "buy_open" ? "Buy" : "Sell"} ${qty} ${label} @ ${price.toFixed(2)}`;
   let plan: any = null;
+  /* v5.9.23 QUICK ENTRY: the contract and the size are all Josh types. The entry is the live ask; the stop on the option is
+     quick_pct % under it (his number on the ticket); the wrong-if and the target on the stock start as that same risk, converted
+     with the contract's delta, 1R each way, and are marked levels_auto until he sets his own in the why box (whyAttach). */
+  if (quick) {
+    const pct = quickPct(b.stop_pct);
+    const q = (mcpJson(await withTimeout(call("rh", "get_option_quotes", { instrument_ids: [inst.id] }), 6000, "quick quote"))?.data?.results || [])[0]?.quote || null;
+    const ask = Number(q?.ask_price), delta = Math.abs(Number(q?.delta));
+    if (!(ask > 0)) throw new Error("No live ask on that contract right now. Use the full ticket and type your limit price.");
+    const under = Number((await withTimeout(rhPrices([sym]), 6000, "quick price").catch(() => ({} as any)))[sym]);
+    const lv = quickLevels(ask, delta, under, pct, type === "put" ? "down" : "up");
+    if (!lv) throw new Error("Couldn't work out starting levels for that contract (no delta or no stock price). Use the full ticket.");
+    price = ask;
+    b = { ...b, tp1: lv.tp1, stop: lv.wrong, stop_option: lv.stop_option, setup: b.setup || "other" };
+  }
+  const title = `${side === "buy_open" ? "Buy" : "Sell"} ${qty} ${label} @ ${price.toFixed(2)}`;
   if (side === "buy_open") {
     if (b.tp1 == null || b.tp1 === "" || b.stop == null || b.stop === "" || !(Number(b.stop_option) > 0))
       throw new Error("A buy needs its exits: TP1 and the wrong-if price (on the stock) and the stop on the option.");
     const tv = await tvSymbolFor(sym);
     if (!tv) throw new Error(`Couldn't find ${sym} on TradingView for the exit alerts.`);
     plan = { tv_symbol: tv, direction: type === "put" ? "down" : "up", setup: String(b.setup || "other"), tp1: Number(b.tp1), stop: Number(b.stop),
-      stop_option: Number(b.stop_option), expires: exp, manual: true };
+      stop_option: Number(b.stop_option), expires: exp, manual: true,
+      ...(quick ? { quick: true, quick_pct: quickPct(b.stop_pct), levels_auto: true } : {}) };
   }
   const summary = [
     `Underlying / contract   ${label}`,
@@ -4307,16 +4331,40 @@ async function orderTicket(b: any, who: string, author: string) {
     side === "buy_open" && plan ? `Plan                    TP1 ${plan.tp1} · wrong if ${plan.stop} · ${plan.setup}` : "",
     side === "buy_open" && plan ? `Exits (Otto sets them)  stop on the option at $${Number(plan.stop_option).toFixed(2)} · alerts at ${plan.stop} (5-min close) and ${plan.tp1}` : "",
     b.note ? `Why                     ${String(b.note).slice(0, 300)}` : "",
-    `Source                  Order ticket, entered by ${author}`,
+    quick ? `Quick entry             entry at the live ask · stop ${quickPct(b.stop_pct)}% under it · target and wrong-if are starting levels (1R each way) until you set your own` : "",
+    `Source                  Order ticket${quick ? " (quick entry)" : ""}, entered by ${author}`,
   ].filter(Boolean).join("\n");
-  await logDesk("user", author, `Order ticket: ${title}${b.note ? " — " + String(b.note).slice(0, 300) : ""}`);
+  await logDesk("user", author, `Order ticket${quick ? " (quick entry)" : ""}: ${title}${b.note ? " — " + String(b.note).slice(0, 300) : ""}`);
   const card = await proposeAction({ title, summary, plan,
     calls: [{ service: "rh", tool: "place_option_order", args: {
       legs: [{ option_id: inst.id, side: side === "buy_open" ? "buy" : "sell", position_effect: side === "buy_open" ? "open" : "close" }],
       quantity: String(qty), price: price.toFixed(2), type: "limit", time_in_force: "gfd" } }] }, who, { manual: true });
   const flags = (card.checks || []).filter((c: any) => c.ok === false).map((c: any) => c.text);
+  // v5.9.23: a quick entry on a PRACTICE card is taken at once, at the ask, exactly like Josh's own tap (fill_now). The why, his target
+  // and his wrong-if come right after. A LIVE card (the Desk lock switched on) is never taken by the server: it waits for a human Approve.
+  if (quick && card.status === "paper_wait") {
+    const row = (await db("otto_actions?id=eq." + card.id + "&select=*"))?.[0];
+    const taken = row ? await practiceOn(row, "approve", who, null, { fill_now: true }) : card;
+    await logDesk("assistant", "Jarvis", `Quick entry taken as a practice trade.${flags.length ? " Rule check flags: " + flags.join("; ") + "." : ""} Now give it your why, your target and your wrong-if: the levels on the card are only starting levels.`, card.id);
+    return taken;
+  }
   await logDesk("assistant", "Jarvis", `Card from your order ticket.${flags.length ? " Rule check flags: " + flags.join("; ") + "." : ""} Nothing happens until you click Approve.`, card.id);
   return card;
+}
+/* v5.9.23 quick entry helpers. quickPct: the stop distance as a % of the premium, 5 to 50, default 20.
+   quickLevels: stop on the option = ask less pct, rounded DOWN to Robinhood's step; the same dollar risk on the option is that much
+   stock move at the contract's delta, so wrong-if = stock minus that (plus for a put) and the starting target = the same distance the other way. */
+export const QUICK_PCT_DEFAULT = 20;
+export function quickPct(v: unknown): number { const n = Number(v); return isFinite(n) && n >= 5 && n <= 50 ? Math.round(n) : QUICK_PCT_DEFAULT; }
+export function quickLevels(ask: number, delta: number, under: number, pct: number, dir: "up" | "down") {
+  if (!(ask > 0) || !(delta >= 0.05 && delta <= 1) || !(under > 0)) return null;
+  const tick = optTick(ask);
+  const stop_option = Math.round(Math.floor((ask * (1 - pct / 100)) / tick + 1e-9) * tick * 100) / 100;
+  if (!(stop_option > 0 && stop_option < ask)) return null;
+  const dist = (ask - stop_option) / delta;
+  if (!(dist > 0) || dist > under * 0.1) return null;
+  const r2 = (x: number) => Math.round(x * 100) / 100;
+  return dir === "up" ? { stop_option, wrong: r2(under - dist), tp1: r2(under + dist), dist: r2(dist) } : { stop_option, wrong: r2(under + dist), tp1: r2(under - dist), dist: r2(dist) };
 }
 
 // Alert watcher (cron, every 2 minutes in market hours).
@@ -9092,7 +9140,7 @@ Deno.serve(async (req) => {
         const rk = await roomKey();                                                      // v5.0: NoKey → the catch below
         return await desk(req, who, rk.key);
       }
-      if (fn === "act" && body.why_only) return json({ ok: true, action: await whyAttach(String(body.id || ""), who, body.why, body.tp1 ?? null) });   // v5.7
+      if (fn === "act" && body.why_only) return json({ ok: true, action: await whyAttach(String(body.id || ""), who, body.why, body.tp1 ?? null, body.stop ?? null) });   // v5.7; v5.9.23 stop
       if (fn === "act") return json({ ok: true, action: await actOn(String(body.id || ""), String(body.decision || ""), who, body.decision === "approve" ? body.why : (body.why_not ?? body.why), { fill_now: !!body.fill_now }) });
       if (fn === "bars_pull") { if (!isAdmin) return json({ ok: false, error: "admin only" }, 403); return json(await barsPull(body, who)); }   // v5.9.1
       if (fn === "autopilot") return json(await autopilotRoute(req.method === "POST" ? body : null, who));   // v5.9
@@ -9393,6 +9441,7 @@ export const watchFromSignalsForTest = watchFromSignals;
 export const deskSetupForTest = deskSetup;
 
 export const closeNowForTest = closeNow;
+export const orderTicketForTest = orderTicket;   // v5.9.23 tests
 // v5.0 ROOMS test hooks
 export const deskUserAsyncForTest = deskUserAsync;
 export const roomKeyForTest = roomKey;
