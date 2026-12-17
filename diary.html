@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Josh's practice diary</title>
+<style>
+  /* v5.9.24: Jason's read-only page for Josh's practice diary (the 2-week exercise). The random key in the link is the only way in.
+     Blue + orange with words (Jason is colour deficient: nothing relies on red / green). */
+  *{box-sizing:border-box}
+  body{margin:0;background:#14161B;color:#F2F5F8;font:16px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:600px;margin:0 auto;padding:20px 16px 48px}
+  .msg{background:#1D2026;border:1px solid #f5b041;border-radius:12px;padding:16px;margin-top:40px;text-align:center;line-height:1.5}
+  .load{margin-top:40px;text-align:center;color:#98A1AD}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="load">Loading…</div></div>
+<script src="config.js"></script>
+<script src="diary.js?v=5.9.24"></script>
+<script>
+(function(){
+  "use strict";
+  const O=window.OTTO||{},app=document.getElementById("app"),KEY="otto_diary_k";
+  const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+  // the key arrives in the link's #k=...; keep it on this phone and take it out of the address bar
+  const m=/[#&]k=([0-9a-f]{48})/.exec(location.hash||"");
+  if(m){LS.set(KEY,m[1]);try{history.replaceState(null,"",location.pathname+location.search)}catch(e){}}
+  const key=LS.get(KEY)||"";
+  const S={j:null,week:null};
+  const fail=t=>{app.innerHTML=`<div class="msg">${esc(t)}</div>`};
+  function draw(){
+    if(!window.OttoDiary){fail("This page did not load properly. Refresh to try again.");return}
+    OttoDiary.css();
+    const wk=S.week||((S.j.weeks||[]).slice(-1)[0]||{}).n;
+    app.innerHTML=OttoDiary.jasonHtml(S.j,{week:wk,notes:S.j.notes!==false,buttons:true,copy:false,weekTabs:true});
+  }
+  app.addEventListener("click",async e=>{
+    const w=e.target.closest("[data-odweek]");if(w){S.week=+w.dataset.odweek;draw();return}
+    const p=e.target.closest("[data-odpng]");if(p&&S.j){p.disabled=true;
+      try{await OttoDiary.savePng(S.j,{week:S.week||((S.j.weeks||[]).slice(-1)[0]||{}).n,notes:S.j.notes!==false})}catch(err){alert(String(err.message||err))}
+      p.disabled=false}
+  });
+  async function load(){
+    if(!key){fail("Open this page from the link Ifoma sent you.");return}
+    if(!O.url||!O.anon){fail("This page is not set up. Ask Ifoma.");return}
+    try{
+      const r=await fetch(O.url+"/functions/v1/otto-proxy?fn=diary_view",{headers:{apikey:O.anon,authorization:"Bearer "+O.anon,"x-diary-key":key}});
+      const j=await r.json().catch(()=>({}));
+      if(!r.ok||!j.ok){fail(j.error||"Could not load the diary. Try again in a minute.");return}
+      S.j=j;draw();
+    }catch(e){fail("Could not reach Otto. Check the connection and refresh.")}
+  }
+  load();
+})();
+</script>
+</body>
+</html>

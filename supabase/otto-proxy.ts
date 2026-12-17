@@ -151,7 +151,7 @@ TONE. Josh is new and reads this on a phone. Short paragraphs. Plain language; d
 const CORS = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,OPTIONS",
-  "access-control-allow-headers": "authorization,apikey,content-type,x-otto-signal",
+  "access-control-allow-headers": "authorization,apikey,content-type,x-otto-signal,x-diary-key",
   "access-control-max-age": "86400",
 };
 
@@ -6012,6 +6012,158 @@ export async function closePractice(body: any, who: string) {
   } finally { CLOSING.delete(raw); }
 }
 
+/* ===================================================================== v5.9.24 FEELINGS + PRACTICE DIARY
+   Ifoma, 17 Dec 2026 (coach call that morning; mockup approved with "Build it"). Jason gave Josh a 2-week practice exercise: note how
+   he FEELS when he goes into a trade and when it closes. In Otto: right after a practice fill Josh picks a feeling (asked in the app,
+   before his why); when the trade closes, however it closes (his Close Now, the target, the wrong-if, the end of the day), the app
+   shows a pop-up he cannot dismiss until he picks how he feels coming out. Everything lands in a diary, and a summary for Jason.
+   Stored on the card itself: plan.feel_in / plan.feel_out = { feel, note, at, by }. No new table, no Robinhood call, no order code.
+   Which trades count: practice trades (status paper_taken) a person took (not OttoPilot), filled at or after the exercise start
+   (otto_settings "feel_diary", one entry per room, set the first time the app asks), plus any card that already has a feeling.
+   Jason's link: a random key (only its SHA-256 is stored) opens a read-only page (diary.html) through fn=diary_view; it shows the
+   practice diary and nothing else. Josh's own notes are shown on that page only when the app's "Josh's notes" switch is on. */
+export const FEEL_IN = ["Calm", "Confident", "Excited", "Unsure", "Nervous", "Scared", "Rushed, didn’t want to miss it", "Bored"];
+export const FEEL_OUT = ["Calm", "Proud", "Relieved", "Happy", "Disappointed", "Frustrated", "Angry", "Regret"];
+export const FEEL_DAYS = 10;                                        // Jason: two weeks of trading days
+const FEEL_KEY = "feel_diary";
+const FEEL_NOTE_MAX = 300;
+const feelText = (v: any, max: number) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+async function feelCfgAll(): Promise<Record<string, any>> { const v = await setting(FEEL_KEY).catch(() => null); return v && typeof v === "object" ? v : {}; }
+/* The exercise start for this room. Set once, the first time the app asks (so the 147 older practice trades are never asked about). */
+export async function feelStart(): Promise<string> {
+  const all = await feelCfgAll(), mine = all[owner()] || {};
+  if (typeof mine.start === "string" && mine.start) return mine.start;
+  const start = new Date().toISOString();
+  await putSetting(FEEL_KEY, { ...all, [owner()]: { ...mine, start } }, "otto (diary)").catch(() => {});
+  return start;
+}
+const feelFillAt = (a: any) => String(a?.plan?.paper_fill?.at || a?.decided_at || "");
+export function feelCounts(a: any, startIso: string): boolean {
+  if (!a || a.status !== "paper_taken" || a.plan?.duplicate_of) return false;
+  if (a.plan?.feel_in || a.plan?.feel_out) return true;
+  if (a.plan?.autopilot || String(a.decided_by || "").toLowerCase() === "autopilot") return false;
+  const at = Date.parse(feelFillAt(a)), st = Date.parse(startIso);
+  return isFinite(at) && isFinite(st) && at >= st;
+}
+/* How the trade ended, in Josh's words. */
+export function feelHow(a: any): string | null {
+  const o = a?.outcome;
+  if (!practiceFinal(a)) return null;
+  if (o.practice_close) return "you";
+  return ({ win: "target", loss: "wrong_if", scratch: "end_of_day", unscored: "unscored" } as Record<string, string>)[o.state] || null;
+}
+const feelClosedAt = (a: any): string | null => {
+  const o = a?.outcome; if (!o) return null;
+  if (o.closed_at) return String(o.closed_at);
+  const s = Number(o.at); return s > 0 ? new Date(s * 1000).toISOString() : null;
+};
+/* One row for the app / the diary. Josh's own notes are left out when notes = false (Jason's link with the switch off). */
+export function feelRow(a: any, notes = true) {
+  const p = a.plan || {}, o = a.outcome || {}, fin = practiceFinal(a);
+  const pick = (f: any) => f && f.feel ? { feel: String(f.feel), at: f.at || null, ...(notes && f.note ? { note: String(f.note) } : {}) } : null;
+  const pnl = fin && o.state !== "unscored" && o.pnl_est != null && isFinite(Number(o.pnl_est)) ? Math.round(Number(o.pnl_est)) : null;
+  const opened = feelFillAt(a) || null;
+  return {
+    id: a.id, label: practiceLabel(a.title), opened_at: opened, day: opened ? etParts(new Date(opened)).date : null,
+    open: !fin, how: feelHow(a), closed_at: fin ? feelClosedAt(a) : null, pnl,
+    feel_in: pick(p.feel_in), feel_out: pick(p.feel_out),
+  };
+}
+/* Save a feeling. side "in" (after the fill) or "out" (after the close). The first save wins; a second one is ignored. On a trade
+   Josh closed himself the "why out" line can come in the same call (it goes through the v3.41 whyOut, same rules). */
+export async function feelSave(body: any, who: string) {
+  const id = String(body?.id || "").trim(), side = body?.side === "out" ? "out" : body?.side === "in" ? "in" : "";
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return { ok: false, error: "That trade was not found." };
+  if (!side) return { ok: false, error: "Say whether this is going in or coming out." };
+  const list = side === "in" ? FEEL_IN : FEEL_OUT, feel = String(body?.feel || "");
+  if (!list.includes(feel)) return { ok: false, error: "Pick how you feel." };
+  const a = (await db("otto_actions?id=eq." + id + "&select=*").catch(() => []))?.[0];
+  if (!a || a.status !== "paper_taken") return { ok: false, error: "That practice trade was not found." };
+  const key = side === "in" ? "feel_in" : "feel_out";
+  if (a.plan?.[key]?.feel) return { ok: true, already: true, row: feelRow(a) };
+  if (side === "out" && !practiceFinal(a)) return { ok: false, error: "This trade is still open. You can say how you feel once it closes." };
+  const whyText = feelText(body?.why_out, 400);
+  if (side === "out" && whyText && !a.plan?.josh_exit_why) {
+    const w = await whyOut({ id, text: whyText }, who);
+    if (!w.ok) return w;
+  }
+  const fresh = (await db("otto_actions?id=eq." + id + "&select=*").catch(() => []))?.[0] || a;   // keep the why-out whyOut just wrote
+  const rec: any = { feel, at: new Date().toISOString(), by: who.split("@")[0] };
+  const note = feelText(body?.note, FEEL_NOTE_MAX); if (note) rec.note = note;
+  const plan = { ...(fresh.plan || {}), [key]: rec };
+  await db("otto_actions?id=eq." + id, { method: "PATCH", headers: { prefer: "return=minimal" }, body: JSON.stringify({ plan }) });
+  await activity("card", `Feeling ${side === "in" ? "going in" : "coming out"} (${rec.by}) on ${practiceLabel(a.title)}: ${feel}${note ? ` · "${note.slice(0, 80)}"` : ""}`, rec.by).catch(() => {});
+  return { ok: true, row: feelRow({ ...fresh, plan }) };
+}
+/* What the app still has to ask: closed trades with no feeling coming out (the pop-up), open trades with no feeling going in. */
+export async function feelDue() {
+  const start = await feelStart();
+  const since = new Date(Math.min(Date.parse(start), Date.now()) - 3 * 864e5).toISOString();
+  const rows: any[] = (await db(`otto_actions?${OQ()}select=id,title,status,created_at,decided_at,decided_by,plan,outcome&status=eq.paper_taken&created_at=gte.${since}&order=created_at.asc&limit=60`).catch(() => [])) || [];
+  const mine = rows.filter((a) => feelCounts(a, start));
+  return {
+    ok: true, start, feel_in: FEEL_IN, feel_out: FEEL_OUT,
+    out: mine.filter((a) => practiceFinal(a) && !a.plan?.feel_out?.feel).map((a) => feelRow(a)),
+    in: mine.filter((a) => !practiceFinal(a) && !a.plan?.feel_in?.feel).map((a) => feelRow(a)),
+  };
+}
+/* The exercise's trading days, from the first one on/after the start through today (Day 1, Day 2, ...). */
+export function feelDays(startIso: string, todayEt: string): { n: number; date: string }[] {
+  let d = etParts(new Date(startIso)).date;
+  while (!isTradingDay(d)) d = addDays(d, 1);
+  const out: { n: number; date: string }[] = [];
+  while (d <= todayEt && out.length < 60) { out.push({ n: out.length + 1, date: d }); d = nextTradingDay(d); }
+  if (!out.length) out.push({ n: 1, date: d });                        // started on a weekend / holiday: Day 1 is the next trading day
+  return out;
+}
+export async function diaryData(notes = true) {
+  const start = await feelStart();
+  const since = new Date(Date.parse(start) - 3 * 864e5).toISOString();
+  const rows: any[] = (await db(`otto_actions?${OQ()}select=id,title,status,created_at,decided_at,decided_by,plan,outcome&status=eq.paper_taken&created_at=gte.${since}&order=created_at.asc&limit=400`).catch(() => [])) || [];
+  const days = feelDays(start, etParts().date);
+  const dayN: Record<string, number> = {}; days.forEach((x) => { dayN[x.date] = x.n; });
+  const trades = rows.filter((a) => feelCounts(a, start)).map((a) => feelRow(a, notes)).map((r) => ({ ...r, day_n: r.day ? dayN[r.day] ?? null : null }))
+    .sort((x, y) => String(x.opened_at).localeCompare(String(y.opened_at)));
+  const weeks: { n: number; from: string; to: string }[] = [];
+  for (let i = 0; i < days.length; i += 5) {
+    const from = days[i].date; let to = from, k = 1;
+    while (k < 5) { to = nextTradingDay(to); k++; }                       // the week's 5th trading day, even if it is still ahead
+    weeks.push({ n: weeks.length + 1, from, to });
+  }
+  return { ok: true, start, today: etParts().date, day: days[days.length - 1].n, days_total: FEEL_DAYS, days, weeks, trades, notes, feel_in: FEEL_IN, feel_out: FEEL_OUT };
+}
+/* Jason's link. One key per room, kept sealed (OTTO_TOKEN_KEY, the same seal as the broker tokens) so "Copy link" gives the same link
+   every time; the lookup uses only its SHA-256. new: true makes a fresh link and the old one stops working. */
+const DIARY_SITE = "https://vinespaces.github.io/otto-trader/diary.html";
+async function sha256hexP(s: string) { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))).map((b) => b.toString(16).padStart(2, "0")).join(""); }
+export async function diaryShare(body: any, who: string) {
+  await feelStart();
+  const all = await feelCfgAll(), mine = { ...(all[owner()] || {}) };
+  const notes = body?.notes === undefined ? mine.share_notes !== false : !!body.notes;
+  mine.share_notes = notes;
+  let key: string | null = null;
+  if ((body?.make === true || body?.new === true) && mine.share_sealed && body?.new !== true) {
+    try { const k = await unseal(String(mine.share_sealed)); if (typeof k === "string" && mine.share_h === await sha256hexP(k)) key = k; } catch { key = null; }
+  }
+  if ((body?.make === true || body?.new === true) && !key) {
+    key = Array.from(crypto.getRandomValues(new Uint8Array(24))).map((b) => b.toString(16).padStart(2, "0")).join("");
+    mine.share_h = await sha256hexP(key); mine.share_at = new Date().toISOString(); mine.share_by = who.split("@")[0];
+    try { mine.share_sealed = await seal(key); } catch { delete mine.share_sealed; }   // no seal secret: the link still works, a later Copy makes a new one
+  }
+  await putSetting(FEEL_KEY, { ...all, [owner()]: mine }, who.split("@")[0]);
+  return { ok: true, notes, has_link: !!mine.share_h, made_at: mine.share_at || null, ...(key ? { link: `${DIARY_SITE}#k=${key}` } : {}) };
+}
+/* fn=diary_view: no sign-in, the key from Jason's link only. Read-only. */
+export async function diaryView(key: string) {
+  const k = String(key || "");
+  if (!/^[0-9a-f]{48}$/.test(k)) return { status: 401, body: { ok: false, error: "This link is not right. Ask Ifoma for the diary link." } };
+  const h = await sha256hexP(k), all = await feelCfgAll();
+  const room = Object.keys(all).find((r) => all[r]?.share_h === h);
+  if (!room) return { status: 401, body: { ok: false, error: "This link no longer works. Ask Ifoma for the new diary link." } };
+  const data = await ROOM.run({ owner: room }, () => diaryData(all[room]?.share_notes !== false));
+  return { status: 200, body: data };
+}
+
 // Scheduled / triggered check of everything open in the Agentic account.
 export async function ruleSweep() {
   const armed = await db("otto_actions?" + OQ() + "select=id,title,exit,decided_at,created_at&exit->>state=eq.armed&limit=20").catch(() => []);
@@ -8941,6 +9093,10 @@ Deno.serve(async (req) => {
       return json(await earsIn(await req.json().catch(() => ({}))));
     } catch (e) { return json({ ok: false, error: String((e as Error).message || e).slice(0, 300) }, 500); }
   }
+  if (fn0 === "diary_view") {   // v5.9.24: Jason's read-only diary page (diary.html). No sign-in; the random key in his link is the only way in.
+    try { const r = await diaryView(req.headers.get("x-diary-key") || ""); return json(r.body, r.status); }
+    catch (_e) { return json({ ok: false, error: "Something went wrong. Try again in a minute." }, 500); }
+  }
   if (fn0 === "signal_jarvis") {
     if (!cronAllowed(req)) return json({ ok: false, error: "bad cron secret" }, 401);
     background(signalJarvis(Number(new URL(req.url).searchParams.get("batch") || 0)));
@@ -9110,7 +9266,8 @@ Deno.serve(async (req) => {
          "charts_get", "chart_now", "chart_review", "chart_use", "chart_chat",
          "market_read",                                                                                                   // v4.0
          "activity_get", "coach_corner", "coach_report", "lock_state", "trade_live", "close_now", "coach_log", "quiz_grade", "quiz_list", "hw_get", "hw_save", "hw_submit",
-         "me", "key_set", "key_clear", "model_set", "invite", "users", "user_off"].includes(fn)) {                                   // v5.0 ROOMS
+         "me", "key_set", "key_clear", "model_set", "invite", "users", "user_off",
+         "feel", "feel_due", "diary", "diary_share"].includes(fn)) {                                                          // v5.9.24                                   // v5.0 ROOMS
       const u = await deskUserAsync(claims);
       if (!u) return json({ ok: false, locked: true,
         error: "The Desk is locked. Sign in with an invited email (Settings → Sign in)." }, 403);
@@ -9145,6 +9302,10 @@ Deno.serve(async (req) => {
       if (fn === "bars_pull") { if (!isAdmin) return json({ ok: false, error: "admin only" }, 403); return json(await barsPull(body, who)); }   // v5.9.1
       if (fn === "autopilot") return json(await autopilotRoute(req.method === "POST" ? body : null, who));   // v5.9
       if (fn === "why_out") return json(await whyOut(body, who));                                   // v3.41: the line after Close Now
+      if (fn === "feel") return json(await feelSave(body, who));                                     // v5.9.24: how Josh feels going in / coming out
+      if (fn === "feel_due") return json(await feelDue());                                           // v5.9.24: what the app still has to ask
+      if (fn === "diary") return json(await diaryData(true));                                       // v5.9.24: the practice diary (with his notes)
+      if (fn === "diary_share") return json(await diaryShare(body, who));                          // v5.9.24: Jason's link + the notes switch
       if (fn === "panel") return json(await panel());
       if (fn === "trade_live") return json(await tradeLiveAll());                                                             // v3.43: + open practice trades
       if (fn === "coach_log") return json({ ok: true, ...(await coachLog(new URL(req.url).searchParams.get("build") === "1")) });

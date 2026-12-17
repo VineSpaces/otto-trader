@@ -619,6 +619,19 @@ body.dk-on::before,body.splash-off::before{display:none!important}
 .dlg-why label{display:block;font-size:12.5px;color:var(--ink-2);margin:12px 0 4px}.dlg-why label b{color:var(--ink)}
 .dlg-why textarea,.dlg-why input{width:100%;background:var(--surface-2);border:1px solid var(--rule);border-radius:9px;color:var(--ink);font:15px var(--body);padding:9px 10px;resize:vertical;min-height:46px}
 .dlg-why .cnt{font:11px var(--mono);color:var(--ink-3);text-align:right;margin-top:2px}.dlg-why .cnt.ok{color:var(--up)}
+/* v5.9.24 feelings pop-up: blue / orange with words for results (Jason reads the same colours) */
+.dlg-feel .bd{display:flex;flex-direction:column;gap:10px}.dlg-feel.out{border:2px solid var(--gold,#F5C451)}
+.dlg-feel .fl-eb{font-size:11.5px;letter-spacing:.08em;color:var(--ink-3);font-weight:600}.dlg-feel h3{margin:0;font-size:21px;line-height:1.25}.dlg-feel .fl-sub{font-size:13.5px;color:var(--ink-2)}
+.dlg-feel .fl-facts{display:grid;grid-template-columns:110px minmax(0,1fr);gap:6px 12px;font-size:14px;background:var(--surface-2);border:1px solid var(--rule);border-radius:10px;padding:10px 12px}.dlg-feel .fl-facts span{color:var(--ink-2)}
+.dlg-feel .fl-q{font-size:14px;font-weight:600;margin-top:2px}
+.dlg-feel .fl-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.dlg-feel .fl-f{min-height:46px;border-radius:10px;font:14px var(--body);text-align:left;padding:8px 12px;background:#1D2026;border:1px solid #2A2F3A;color:var(--ink);cursor:pointer}
+.dlg-feel .fl-f.on{background:#2a2410;border:2px solid var(--gold,#F5C451);color:var(--gold,#F5C451);font-weight:700}
+.dlg-feel .fl-lab{font-size:12.5px;color:var(--ink-2);margin-top:2px}.dlg-feel .fl-lab b{color:var(--ink)}
+.dlg-feel textarea{width:100%;background:var(--surface-2);border:1px solid var(--rule);border-radius:9px;color:var(--ink);font:15px var(--body);padding:9px 10px;resize:vertical;min-height:46px}
+.dlg-feel .fl-chips{display:flex;gap:6px;flex-wrap:wrap}.dlg-feel .chip{font-size:12px;border:1px solid var(--rule);border-radius:999px;padding:4px 10px;color:var(--ink-2);background:var(--surface);cursor:pointer}
+.dlg-feel .fl-err{font-size:13px;color:#f5b041;min-height:1px}.dlg-feel .fl-later{background:none;border:0;color:var(--ink-2);text-decoration:underline;font:13px var(--body);cursor:pointer;padding:4px 0}
+.dlg-feel .ft .dk-btn{width:100%;min-height:46px}
 .dlg-why .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.dlg-why .chip{font-size:12px;border:1px solid var(--rule);border-radius:999px;padding:4px 10px;color:var(--ink-2);background:var(--surface);cursor:pointer}
 .sb-prac{border:1px solid var(--rule);border-radius:12px;padding:12px 14px;margin-top:12px;background:var(--surface)}.sb-prac h3{margin:0 0 6px;font-size:15px}
 .sb-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}.sb-tiles div{background:var(--surface-2);border:1px solid var(--rule);border-radius:10px;padding:8px;text-align:center}.sb-tiles b{display:block;font:600 20px var(--mono)}.sb-tiles span{font-size:11.5px;color:var(--ink-2)}
@@ -1000,7 +1013,7 @@ svg.nc-svg{width:100%;height:auto;display:block}
   /* approve / reject buttons (card dialog + inline cards) */
   .dk-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .dk-btn,.dk-act .dk-btn{min-height:54px;font-size:16px;font-weight:700;border-radius:14px}
-  #dlgCard,#dlgOpenTrade,#dlgGate{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:20px 20px 0 0}
+  #dlgCard,#dlgOpenTrade,#dlgGate,#dlgFeel{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:20px 20px 0 0}
   /* essentials only on the phone */
   #dkCust,#dkMore,#dkMoreBox{display:none!important}
   .dk-rail .sp,.dk-logo{display:none}
@@ -1699,6 +1712,13 @@ body.otto-member .dk-rail button[data-go="winston"],body.otto-member #v4wn,body.
   <div class="ft"><button class="dk-btn go" id="whyGo" disabled>Approve</button><button class="dk-btn sec" id="whyX">Back</button></div>
 </dialog>
 
+<!-- v5.9.24: how Josh feels going in / coming out (mockup approved 17 Dec). No close button: it closes only when he picks a feeling and it saves. -->
+<dialog id="dlgFeel" class="dlg-card dlg-feel" aria-labelledby="flBody">
+  <div class="grip"></div>
+  <div class="bd" id="flBody"></div>
+  <div class="ft"><button class="dk-btn go" id="flGo" disabled>Save to my diary</button></div>
+</dialog>
+
 <dialog id="dlgPush">
   <div class="grip"></div><div class="hd"><h3>Phone notifications</h3></div>
   <div class="bd">
@@ -1880,6 +1900,7 @@ body.otto-member .dk-rail button[data-go="winston"],body.otto-member #v4wn,body.
 </div>
 
 <script src="config.js"></script>
+<script src="diary.js?v=5.9.24"></script>
 <script>
 "use strict";
 const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
@@ -2806,7 +2827,7 @@ $("#rCopy").addEventListener("click",async()=>{try{await navigator.clipboard.wri
      major  the app works differently enough that Josh would notice
      minor  a new feature or tab
      patch  fixes, copy, corpus wiring */
-const BUILD="5.9.23";
+const BUILD="5.9.24";
 // v5.7.1 (9 Nov): the brain has three settings — label + the next one in the cycle. Server: winApi("config_set",{model}) accepts opus | sonnet55 | sonnet.
 const WIN_BRAIN={opus:"Opus 5.5",sonnet55:"Sonnet 5.5",sonnet:"Sonnet 4.6"},WIN_BRAIN_NEXT={opus:"sonnet55",sonnet55:"sonnet",sonnet:"opus"};
 function winBrainLabel(m){return WIN_BRAIN[m]||WIN_BRAIN.opus}
@@ -3491,6 +3512,7 @@ async function dkStart(){
   await Promise.all([dkLoadLog(),dkPanel(true),dkSentiment(),dkLockLoad()]);
   dkSentTimer();
   if(DK.view&&DK.view!=="desk")dkShow(DK.view);
+  setTimeout(()=>{try{feelPoll(true)}catch(e){}},2500);   // v5.9.24: a trade that closed while Otto was shut asks now
   clearInterval(DK.pollT);
   DK.pollT=setInterval(()=>{
     if(!DK.open||document.visibilityState!=="visible")return;
@@ -3836,12 +3858,72 @@ function whyAsk(kind,ctx){
 // v5.7: the why after a fill-at-tap approve. Closing the box leaves the trade open with a red "no why" badge (it counts as an override after 5 minutes).
 async function dkWhyAttach(a){
   const pf=a.plan&&a.plan.paper_fill||{},tp=a.plan&&a.plan.tp_check||null;
+  // v5.9.24: a fresh practice fill asks how Josh feels first (one tap), then the why. Older trades (the card's "why" button later) are not asked.
+  if(a.status==="paper_taken"&&!(a.plan&&a.plan.feel_in)&&!(a.plan&&a.plan.autopilot)&&pf.at&&Date.now()-Date.parse(pf.at)<30*60e3&&!FEEL.done.has(a.id+"|in")&&!FEEL.busy)
+    await feelAsk("in",{row:{id:a.id,label:sbTitle(a.title)||"Practice trade",opened_at:pf.at},fill:pf.ask});
   const why=await whyAsk("approve",{card:a,fill:pf.ask,under:pf.underlying,at:pf.at,tp});
   if(why==null){toast("You are in. The trade counts — answer your why on the card.");return}
   try{const j=await dkApi("act",{id:a.id,why_only:true,why,tp1:why.tp1||null,stop:why.stop||null});DK.acts[a.id]=j.action;toast(j.action.plan&&j.action.plan.tp1_card!=null&&j.action.plan.tp1!==j.action.plan.tp1_card?"Saved — your target is "+j.action.plan.tp1:"Why saved")}
   catch(err){toast(String(err.message).slice(0,100))}
   dkRenderMsgs();dkRenderRight();sgRender();
 }
+/* ---------- v5.9.24: how Josh FEELS going in and coming out (Jason's 2-week practice exercise; mockup approved 17 Dec "Build it") ----------
+   Going in: asked right after a practice fill, before the why. Coming out: a pop-up he cannot dismiss, however the trade closed
+   (his Close Now, the target, the stop, the end of the day). If the trade closed while Otto was shut, it shows the next time Otto
+   opens. Saved on the card (server fn=feel); the diary and Jason's summary read them. Practice trades only. */
+const FEEL={busy:false,lists:{in:["Calm","Confident","Excited","Unsure","Nervous","Scared","Rushed, didn’t want to miss it","Bored"],out:["Calm","Proud","Relieved","Happy","Disappointed","Frustrated","Angry","Regret"]},done:new Set(),pollT:null,last:0};
+function feelAsk(side,ctx){
+  const dl=$("#dlgFeel");if(!dl)return Promise.resolve(null);
+  const t=ctx.row||{},D=window.OttoDiary,list=FEEL.lists[side];
+  FEEL.busy=true;
+  dl.classList.toggle("out",side==="out");
+  let facts="";
+  if(side==="out"){
+    const res=D.resultTag({...t,open:false});
+    const col=t.pnl==null?"":t.pnl>0?D.BLUE:t.pnl<0?D.ORANGE:"";
+    const m=t.opened_at&&t.closed_at?D.mins(t.opened_at,t.closed_at):null;
+    facts=`<div class="fl-facts"><span>How it closed</span><b>${esc(D.howYou(t))}</b><span>Result</span><b${col?` style="color:${col}"`:""}>${esc(res)}</b>${m!=null?`<span>In the trade</span><b>${esc(D.minsText(m))}</b>`:""}<span>Going in</span><b>${t.feel_in?"You felt "+esc(t.feel_in.feel):"Not saved"}</b></div>`;
+  }
+  const head=side==="in"?`<div class="fl-eb">PRACTICE · NO REAL MONEY</div><h3>You're in. How do you feel?</h3><div class="fl-sub">${esc(t.label||"Practice trade")}${ctx.fill?` · filled $${(+ctx.fill).toFixed(2)}`:""}${t.opened_at?` at ${esc(D.tm(t.opened_at))}`:""}</div>`
+    :`<div class="fl-eb">PRACTICE · NO REAL MONEY</div><h3>Your ${esc(t.label||"practice trade")} just closed</h3>`;
+  const whyOut=side==="out"&&ctx.manual?`<label for="flWhy" class="fl-lab"><b>Why did you get out?</b> One line, at least ${WHY_MIN} characters.</label><textarea id="flWhy" rows="2"></textarea><div class="fl-chips">${(WHY_CHIPS.out||[]).map(c=>`<span class="chip" data-flwhy="${esc(c)}">${esc(c)}</span>`).join("")}</div>`:"";
+  $("#flBody").innerHTML=head+facts+`<div class="fl-q">${side==="in"?"Pick the one that fits best right now":"How do you feel now?"}</div><div class="fl-grid">${list.map(f=>`<button type="button" class="fl-f" data-feel="${esc(f)}" aria-pressed="false">${esc(f)}</button>`).join("")}</div>`+whyOut+
+    `<label for="flNote" class="fl-lab">In your words (optional)</label><textarea id="flNote" rows="2" maxlength="300"></textarea><div class="fl-err" id="flErr" role="alert"></div>`;
+  const go=$("#flGo");go.textContent=side==="in"?"Next: your why":"Save to my diary";
+  let pick="";const why=$("#flWhy");
+  const check=()=>{go.disabled=!pick||(why&&why.value.trim().length<WHY_MIN)};
+  $("#flBody").querySelectorAll("[data-feel]").forEach(b=>b.addEventListener("click",()=>{pick=b.dataset.feel;$("#flBody").querySelectorAll("[data-feel]").forEach(x=>{x.classList.toggle("on",x===b);x.setAttribute("aria-pressed",x===b?"true":"false")});check()}));
+  if(why){why.addEventListener("input",check);$("#flBody").querySelectorAll("[data-flwhy]").forEach(c=>c.addEventListener("click",()=>{why.value=(why.value.trim()?why.value.trim()+" — ":"")+c.dataset.flwhy;why.focus();check()}))}
+  check();
+  return new Promise(resolve=>{
+    let fails=0;
+    dl.oncancel=ev=>{ev.preventDefault();toast(side==="in"?"Pick how you feel first":"Pick how you feel to save it to your diary")};   // Escape never closes it
+    go.onclick=async()=>{
+      const body={id:t.id,side,feel:pick,note:String($("#flNote").value||"").trim(),...(why?{why_out:why.value.trim()}:{})};
+      go.disabled=true;go.textContent="Saving…";$("#flErr").textContent="";
+      try{const j=await dkApi("feel",body);FEEL.done.add(t.id+"|"+side);FEEL.busy=false;try{dl.close()}catch(e){}toast(side==="in"?"Saved":"Saved to your diary");resolve(j.row||null)}
+      catch(e){fails++;go.textContent=side==="in"?"Next: your why":"Save to my diary";check();
+        $("#flErr").innerHTML=esc(String(e.message||e).slice(0,160))+(fails>=2?` <button type="button" class="fl-later" id="flLater">Close for now. Otto asks again later.</button>`:"");
+        const l=$("#flLater");if(l)l.onclick=()=>{FEEL.busy=false;try{dl.close()}catch(e){}resolve(null)}}
+    };
+    dl.showModal();
+  });
+}
+async function feelPoll(force){
+  if(typeof DK==="undefined"||!DK.open||DK.locked||FEEL.busy||WHY_PENDING||document.visibilityState!=="visible")return;
+  if(!force&&Date.now()-FEEL.last<20e3)return;
+  FEEL.last=Date.now();
+  let j;try{j=await dkApi("feel_due")}catch(e){return}
+  if(FEEL.busy||WHY_PENDING)return;
+  if(j.feel_in)FEEL.lists.in=j.feel_in;if(j.feel_out)FEEL.lists.out=j.feel_out;
+  const out=(j.out||[]).filter(t=>!FEEL.done.has(t.id+"|out"));
+  const inn=(j.in||[]).filter(t=>!FEEL.done.has(t.id+"|in")&&!(t.opened_at&&Date.now()-Date.parse(t.opened_at)<2*60e3));   // a fresh fill is asked by the fill itself
+  const t=out[0]||inn[0];if(!t)return;
+  await feelAsk(out[0]?"out":"in",{row:t});
+  setTimeout(()=>feelPoll(true),600);    // the next one, if more are waiting
+}
+setInterval(()=>feelPoll(),60e3);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")setTimeout(()=>feelPoll(true),1500)});
 async function dkCardClick(e){
   if(e.target.closest("[data-openlim]")){e.preventDefault();openLimits();return}
   const card=e.target.closest("[data-act]");if(!card)return;
@@ -4039,7 +4121,7 @@ async function dkOauthReturn(){
    4 Oct 2026, approved mockup otto-v3.1-mockup.html. The sentiment banner
    (Josh's intermarket sheet on live TradingView data, verdict only, no sizing),
    desktop Market / Journal / Review / Score / Jason pages inside the Desk shell. */
-const DK_VIEWS=["desk","scoreboard","charts","prep","market","perf","coach","journal","review","score","playbook","jason","winston","quiz","homework","more","help","news"];
+const DK_VIEWS=["desk","scoreboard","charts","prep","market","perf","coach","journal","review","score","playbook","jason","winston","quiz","homework","diary","more","help","news"];
 function dkShow(v){
   if(!DK_VIEWS.includes(v))v="desk";
   DK.view=v;LS.set("dkView",v);
@@ -4048,13 +4130,56 @@ function dkShow(v){
   if(v==="desk"){dkRenderMsgs(true);return}
   const pg=$("#dkPage");pg.scrollTop=0;
   if(DK.locked){pg.innerHTML=`<div class="dk-lock"><h3>Locked</h3><p class="mut">Sign in with your Otto login to see this page.</p></div>`;return}
-  ({scoreboard:dkScoreboard,charts:dkCharts,prep:dkPrep,market:dkMarket,perf:dkPerf,coach:dkCoach,journal:dkJournal,review:dkReview,score:dkScore,playbook:dkPlaybook,news:dkNewsPage,jason:dkJason,winston:()=>dkWinston(),quiz:dkQuiz,homework:()=>dkHomework(),more:dkMore,help:dkHelp})[v]();
+  ({scoreboard:dkScoreboard,charts:dkCharts,prep:dkPrep,market:dkMarket,perf:dkPerf,coach:dkCoach,journal:dkJournal,review:dkReview,score:dkScore,playbook:dkPlaybook,news:dkNewsPage,jason:dkJason,winston:()=>dkWinston(),quiz:dkQuiz,homework:()=>dkHomework(),diary:dkDiary,more:dkMore,help:dkHelp})[v]();
   dkSubBar();
 }
 const dkLoading=t=>`<div class="dk-empty" style="margin:60px auto">${esc(t||"Loading…")}</div>`;
 const dkErr=e=>`<div class="dk-empty dk-err" style="margin:60px auto">${esc(String(e&&e.message||e))}</div>`;
 const dkDate=t=>{try{return new Date(t).toLocaleDateString("en-US", {month:"numeric",day:"numeric",timeZone:"America/New_York"})+" "+new Date(t).toLocaleTimeString("en-US", {hour:"numeric",minute:"2-digit",timeZone:"America/New_York"})}catch(e){return ""}};
 const dkMoney=n=>n==null||!isFinite(n)?"—":`<span class="${n>=0?"up":"dn"}">${n>=0?"+":"−"}$${Math.abs(n).toFixed(2)}</span>`;
+
+/* ---------- v5.9.24: the practice DIARY (Homework → Diary) and the Summary for Jason ---------- */
+const DIARY={j:null,mode:"diary",week:null,notes:true,share:null};
+async function dkDiary(){
+  const pg=$("#dkPage");if(!window.OttoDiary){pg.innerHTML=dkErr("The diary did not load. Pull down to refresh Otto.");return}
+  OttoDiary.css();
+  pg.innerHTML=dkLoading("Loading the diary…");
+  try{const [j,sh]=await Promise.all([dkApi("diary"),dkApi("diary_share",{}).catch(()=>null)]);DIARY.j=j;if(sh){DIARY.share=sh;DIARY.notes=sh.notes!==false}}
+  catch(e){if(DK.view==="diary")pg.innerHTML=dkErr(e);return}
+  if(DK.view!=="diary")return;
+  diaryRender();
+}
+function diaryRender(){
+  const pg=$("#dkPage");if(DK.view!=="diary"||!DIARY.j)return;
+  const sub=pg.firstElementChild&&pg.firstElementChild.classList.contains("dk-sub")?pg.firstElementChild:null;
+  const wrap=document.createElement("div");wrap.className="dkp";wrap.style.padding="16px";
+  wrap.setAttribute("data-raw","");   // the coach's real name stays here, as in the approved mockup (like the email draft to the coach); the rest of Otto still hides it
+  if(DIARY.mode==="jason"){
+    const wk=DIARY.week||((DIARY.j.weeks||[]).slice(-1)[0]||{}).n;
+    wrap.innerHTML=`<button class="dk-btn sec" data-odback="1" style="margin:0 auto 12px;display:block;max-width:560px;width:100%;text-align:left">‹ Back to the diary</button>`+OttoDiary.jasonHtml(DIARY.j,{week:wk,notes:DIARY.notes,toggle:true,buttons:true,copy:true,weekTabs:true})+
+      `<p class="mut" style="max-width:560px;margin:10px auto 0;font-size:12.5px">Copy link gives Jason a page that shows this summary and nothing else from Otto${DIARY.notes?", with Josh's notes":", without Josh's notes"}. Send it to him yourself.</p>`;
+  }else wrap.innerHTML=OttoDiary.diaryHtml(DIARY.j);
+  pg.innerHTML="";if(sub)pg.appendChild(sub);pg.appendChild(wrap);
+  dkSubBar();
+}
+document.addEventListener("click",async e=>{
+  if(typeof DK==="undefined"||DK.view!=="diary"||!DIARY.j)return;
+  const t=e.target;
+  if(t.closest("[data-odjason]")){DIARY.mode="jason";diaryRender();$("#dkPage").scrollTop=0;return}
+  if(t.closest("[data-odback]")){DIARY.mode="diary";diaryRender();$("#dkPage").scrollTop=0;return}
+  const w=t.closest("[data-odweek]");if(w){DIARY.week=+w.dataset.odweek;diaryRender();return}
+  if(t.closest("[data-odnotes]")){const want=!DIARY.notes;
+    try{const sh=await dkApi("diary_share",{notes:want});DIARY.share=sh;DIARY.notes=sh.notes!==false;toast(DIARY.notes?"Josh's notes are on the coach's page":"Josh's notes are hidden from the coach's page")}catch(err){toast(String(err.message).slice(0,100))}
+    diaryRender();return}
+  const pb=t.closest("[data-odpng]");if(pb){pb.disabled=true;
+    try{const wk=DIARY.week||((DIARY.j.weeks||[]).slice(-1)[0]||{}).n;const r=await OttoDiary.savePng(DIARY.j,{week:wk,notes:DIARY.notes});if(r!=="cancelled")toast(r==="shared"?"Picture ready to send":"Picture saved")}
+    catch(err){toast(String(err.message).slice(0,100))}pb.disabled=false;return}
+  const cb=t.closest("[data-odcopy]");if(cb){cb.disabled=true;
+    try{const sh=await dkApi("diary_share",{make:true,notes:DIARY.notes});DIARY.share=sh;
+      if(!sh.link)throw new Error("No link came back. Try again.");
+      try{await navigator.clipboard.writeText(sh.link);toast("Link copied. Paste it to the coach.")}catch(err){prompt("Copy this link for Jason:",sh.link)}}
+    catch(err){toast(String(err.message).slice(0,100))}cb.disabled=false;return}
+});
 
 /* ---------- the banner ---------- */
 async function dkSentiment(force){
@@ -4337,6 +4462,7 @@ async function dkScore(){
    Grouped tabs: Scoreboard holds Results, Weekly review, Score detail, Coaches Corner; Pre-market holds Prep, Market, Night Charts. */
 const DK_GROUPS=[
   {rail:"prep",items:[["prep","Prep"],["market","Market"],["charts","Night Charts"]]},
+  {rail:"homework",items:[["homework","Homework"],["diary","Diary"]]},   // v5.9.24: Josh's practice diary sits beside his homework
   {rail:"scoreboard",items:[["scoreboard","Scoreboard"],["coach","Coach's Corner"],["perf","Results"],["review","Weekly review"],["score","Score detail"]]}];
 const dkGroupOf=v=>DK_GROUPS.find(g=>g.items.some(i=>i[0]===v));
 const dkRailKey=v=>{const g=dkGroupOf(v);return g?g.rail:v};
@@ -6054,12 +6180,17 @@ async function trCn(act,opt){
   if(act==="start"){c.step="confirm";c.t=setTimeout(()=>{c.step="idle";dkRenderRight();trRefreshDialog()},5000)}
   else if(act==="no")c.step="idle";
   else if(act==="yes"){
-    c.step="selling";dkRenderRight();trRefreshDialog();
+    c.step="selling";dkRenderRight();trRefreshDialog();FEEL.last=Date.now();   // v5.9.24: the close asks its own feeling; keep the 60s check out of the way
     const lab=(trCur().find(t=>t.option_id===opt)||{}).label||"the trade";
     try{const r=String(opt).startsWith("DEMO:")?await demoClose():await dkApi("close_now",{option_id:opt,author:dkWho()});
       DK.cnDone={at:Date.now(),r,label:lab};c.step="idle";if(r.practice&&r.card&&DK.acts[r.card])DK.acts[r.card].outcome={...(DK.acts[r.card].outcome||{}),practice_close:true,state:r.pnl>0?"win":r.pnl<0?"loss":"scratch",pnl_est:r.pnl};toast(r.state==="filled"?"Closed":"Close sent");
       // v3.41: the line after Close Now — asked AFTER the sell, never before it
-      setTimeout(async()=>{const w=await whyAsk("out",{card:{title:lab},fill:r.fill_px});if(w==null||r.demo)return;
+      setTimeout(async()=>{
+        // v5.9.24: a practice trade in Jason's exercise gets the feelings pop-up, with the "why out" line in the same box
+        if(r.practice&&r.card&&!r.demo){let due=null;try{due=await dkApi("feel_due")}catch(e){}
+          const row=due&&(due.out||[]).find(t=>t.id===r.card);
+          if(row&&!FEEL.busy){FEEL.last=Date.now();await feelAsk("out",{row,manual:true});return}}
+        const w=await whyAsk("out",{card:{title:lab},fill:r.fill_px});if(w==null||r.demo)return;
         try{await dkApi("why_out",{id:r.card,option_id:opt,text:w});toast("Saved")}catch(e){toast(String(e.message).slice(0,100))}},300)}
     catch(e){c.step="err";c.msg=e.message;if(String(opt).startsWith("P:"))toast(String(e.message).slice(0,140))}
     setTimeout(()=>dkPanel(true),1500);
@@ -7256,6 +7387,7 @@ function v4Pop(kind,arg){
 const V4_ICON={desk:'<path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',scoreboard:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',prep:'<path d="M17 18a5 5 0 0 0-10 0"/><path d="M12 2v7M4.2 10.2l1.4 1.4M1 18h2M21 18h2M18.4 11.6l1.4-1.4M23 22H1M8 6l4-4 4 4"/>',journal:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',playbook:'<path d="M2 4h7a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h8z"/>',winston:'<rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V4M9 13h.01M15 13h.01M9 16h6"/>',jason:'<path d="M3 10v4l11 5V5z"/><path d="M14 9a4 4 0 0 1 0 6M17 7a7 7 0 0 1 0 10"/>',quiz:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/>',homework:'<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M9 9h6M9 13h4"/>',charts:'<path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/>',market:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',help:'<circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01"/>',classic:'<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',customize:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',watch:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',star:'<path d="M12 2l3 7 7 .6-5.3 4.6 1.7 7.3L12 17.8 5.6 21.5l1.7-7.3L2 9.6 9 9z"/>',look:'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z"/>'};
 const V4_TINT={desk:["#F5C451","#B57F1C"],scoreboard:["#2EE59D","#0E8F5C"],prep:["#FFB547","#B86A0E"],journal:["#4FB6FF","#1F5FA8"],playbook:["#3FD6C7","#147F76"],winston:["#9B8CFF","#5A48C9"],jason:["#FF9F5C","#C25A17"],quiz:["#F26BA6","#A8336B"],homework:["#5CA8FF","#2457B5"],charts:["#7FD1FF","#2B6FB3"],market:["#B0BEC5","#546E7A"],help:["#8A94A6","#3A4252"],classic:["#8A94A6","#3A4252"],settings:["#8A94A6","#3A4252"],customize:["#8A94A6","#3A4252"],watch:["#2EE59D","#0E8F5C"],list:["#F5C451","#B57F1C"],sun:["#FFB547","#B86A0E"]};
 V4_ICON.watchlist=V4_ICON.list;V4_ICON.watcher=V4_ICON.watch;V4_ICON.morning=V4_ICON.sun;V4_TINT.watchlist=V4_TINT.list;V4_TINT.watcher=V4_TINT.watch;V4_TINT.morning=V4_TINT.sun;V4_TINT.more=["#B0BEC5","#546E7A"];V4_ICON.more='<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>';
+V4_ICON.diary='<path d="M6 3h11a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M8 3v18"/><path d="M12 9a2 2 0 0 1 3 0 2 2 0 0 1 0 3l-1.5 1.5L12 15l-1.5-1.5L9 12a2 2 0 0 1 3-3z"/>';V4_TINT.diary=["#5CA8FF","#2457B5"];   // v5.9.24
 V4_ICON.news='<path d="M4 5h13v14a2 2 0 0 0 2 2H6a2 2 0 0 1-2-2z"/><path d="M17 9h3v10a2 2 0 0 1-2 2"/><path d="M8 9h5M8 13h5M8 17h5"/>';V4_TINT.news=["#F5C451","#B57F1C"];   // v5.9.5
 const v4Svg=(k)=>`<svg viewBox="0 0 24 24" style="--c1:${(V4_TINT[k]||V4_TINT.help)[0]};--c2:${(V4_TINT[k]||V4_TINT.help)[1]}">${V4_ICON[k]||V4_ICON.help}</svg>`;
 /* ===================================================================== v5.9 (11 Nov 2026) — OTTOPILOT for Baby J
@@ -7308,6 +7440,7 @@ function v4Go(k){
   if(k==="morning")return v4Pop("morning");
   if(k==="look"){V4.on=!V4.on;localStorage.setItem("otto:v4",V4.on?"1":"0");v4Apply();dkRenderStrip();dkRenderBanner();dkRenderRight();v4TopDraw();if(V4.on)v4Load();toast(V4.on?"New look on":"Classic look on");return}
   if(k==="customize"){const b=$("#dkCust");if(b)b.click();return}
+  if(k==="diary")return dkShow("diary");   // v5.9.24: no rail button of its own (it sits under Homework)
   const b=$(`.dk-rail button[data-go="${k}"]`);if(b)b.click();
 }
 function v4TopBuild(){
@@ -7364,7 +7497,7 @@ function v4TopDraw(){
 function v4Launcher(){
   v4Close();const o=document.createElement("div");o.id="v4ov";o.className="v4launch";
   const it=(k,l,s)=>`<button data-v4go="${k}" class="${DK.view===k?"on":""}">${v4Svg(k)}<span>${l}${s?`<small>${s}</small>`:""}</span></button>`;
-  o.innerHTML=`<div class="v4lp"><h4>Go to</h4><div class="g">${it("desk","Desk","Jarvis · cards · signals")}${it("scoreboard","Scoreboard","Josh + Baby J vs Winston")}${it("prep","Pre-market","Prep · Market · Night Charts")}${it("homework","Homework","the after-close read")}${it("winston","Winston","the paper trader")}${it("playbook","Playbook","the Otto Rules")}${it("news","News","the day's brief")}${it("jason","Calls","the coach's calls")}${it("quiz","Quiz","five questions, graded")}${it("journal","Journal","every trade, with its reason")}${it("charts","Night Charts","9 charts, ready by 7")}${it("more","Everything else","signals today · levels · brain")}${it("help","Help","")}</div>
+  o.innerHTML=`<div class="v4lp"><h4>Go to</h4><div class="g">${it("desk","Desk","Jarvis · cards · signals")}${it("scoreboard","Scoreboard","Josh + Baby J vs Winston")}${it("prep","Pre-market","Prep · Market · Night Charts")}${it("homework","Homework","the after-close read")}${it("diary","Diary","how Josh felt, every trade")}${it("winston","Winston","the paper trader")}${it("playbook","Playbook","the Otto Rules")}${it("news","News","the day's brief")}${it("jason","Calls","the coach's calls")}${it("quiz","Quiz","five questions, graded")}${it("journal","Journal","every trade, with its reason")}${it("charts","Night Charts","9 charts, ready by 7")}${it("more","Everything else","signals today · levels · brain")}${it("help","Help","")}</div>
     <h4 class="s">Desk tools</h4><div class="g">${it("watchlist","Watchlist","Treasure Hunt")}${it("watcher","Watcher","levels · every minute")}${it("autopilot","OttoPilot","Baby J trades alone")}${it("morning","Morning read","the three inputs")}${it("customize","Customize","move the cards")}</div>
     <h4 class="s">App</h4><div class="g">${it("settings","Settings","accounts · limits · push")}<button data-v4go="look">${v4Svg("look")}<span>Look<small>${V4.on?"new (v4) · switch to Classic":"classic · switch to new"}</small></span></button></div></div>`;
   o.addEventListener("click",e=>{if(e.target===o)v4Close()});
